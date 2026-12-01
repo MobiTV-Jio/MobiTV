@@ -5,6 +5,7 @@ import { focusFirst, focused, install, setFocus, setRoot } from '../nav/focus'
 import type { Action } from '../nav/keys'
 import { Platform } from '../platform'
 import { Store } from '../store'
+import { Session } from '../api'
 
 /** Bump when the disclaimer wording changes, to ask everyone again. */
 export const DISCLAIMER_VERSION = 1
@@ -92,6 +93,8 @@ export function makeHeader(active: Name): Header {
   const tick = () => { const d = new Date(); let hh = d.getHours(); const ap = hh >= 12 ? 'pm' : 'am'; hh = hh % 12 || 12; clock.textContent = hh + ':' + ('0' + d.getMinutes()).slice(-2) + ' ' + ap }
   tick(); const iv = window.setInterval(() => { if (!document.body.contains(clock)) clearInterval(iv); else tick() }, 15000)
   const update = () => {
+    if (!Session.expired) expiryShown = false
+    else if (!expiryShown) window.setTimeout(() => { if (Session.expired && !expiryShown && document.body.contains(clock)) askSignIn() }, 0)
     status.textContent = Catalog.scanning ? `Checking ${Catalog.scanned}/${Catalog.all.length}` : ''
     status.style.display = Catalog.scanning ? '' : 'none'
     if (Catalog.scanning) refresh.classList.add('spin'); else refresh.classList.remove('spin')
@@ -132,6 +135,14 @@ export function menu(head: HTMLElement, options: Array<{ label: string; bad?: bo
   dialogEl = h('div', { class: 'dlg-bg' }, h('div', { class: 'dlg menu' }, head, rows))
   document.getElementById('app')!.appendChild(dialogEl)
   setRoot(dialogEl); setFocus(rows[0])
+}
+
+/** The headers raise the sign-in prompt once; the player raises it each time a channel fails for this reason. */
+let expiryShown = false
+export function askSignIn() {
+  expiryShown = true
+  dialog('Session expired, sign in again', 'Jio ended this TV’s session. Sign in again to watch your Jio channels.', 'Not now', 'Sign in', () => App.go('login', { add: true }))
+  setFocus(dialogEl!.querySelectorAll<HTMLElement>('.btn')[1])
 }
 
 export function exitDialog() { dialog('Exit the app?', "You'll need to reopen it to keep watching.", 'Cancel', 'Exit', () => Platform.exit()) }

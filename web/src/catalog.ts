@@ -164,6 +164,13 @@ export const Catalog = {
     const queue = all.slice().sort((a, b) => rank(a) - rank(b))
     let next = 0, running = 0, done = 0
     const found = new Set<string>()
+    let halted = false
+    // A dead session says nothing about the plan: stop, keep the saved results, and let the screens ask for a sign-in.
+    const halt = () => {
+      halted = true; this.scanning = false
+      Store.str('ok').split(',').filter(Boolean).forEach((x) => this.playable.add(x))
+      changed()
+    }
     const finish = () => {
       this.scanning = false
       if (!quiet) Array.from(this.playable).forEach((id) => { if (!found.has(id)) this.playable.delete(id) }) // drop channels the saved list had but the rescan refused
@@ -172,12 +179,13 @@ export const Catalog = {
       changed()
     }
     const pump = () => {
-      if (g !== gen) return
+      if (g !== gen || halted) return
       while (running < 8 && next < queue.length) {
         const ch = queue[next++]; running++
         probe(ch).then((ok) => {
           running--
-          if (g !== gen) return
+          if (g !== gen || halted) return
+          if (ok === null) { halt(); return }
           if (ok) { this.playable.add(ch.id); found.add(ch.id) }
           if (!quiet) this.scanned++
           if (++done === queue.length) finish(); else { if (ok || !quiet) changed(); pump() }
@@ -188,10 +196,11 @@ export const Catalog = {
   },
 }
 
-/** A channel is playable when the stream-URL call returns a URL. Some channels need a programme id: retry those, unless the plan refused (3012). */
-async function probe(ch: Channel): Promise<boolean> {
+/** null = the session was refused, so nothing is known about this channel. A channel is playable when the stream-URL call returns a URL. Some channels need a programme id: retry those, unless the plan refused (3012). */
+async function probe(ch: Channel): Promise<boolean | null> {
   try { await Api.streamUrl(ch, null); return true } catch (e) {
+    if (Api.authFailed(e)) return null
     if (String((e as Error).message).indexOf('3012') >= 0) return false
-    try { await Api.streamUrl(ch, await Api.nowPlaying(ch.id)); return true } catch { return false }
+    try { await Api.streamUrl(ch, await Api.nowPlaying(ch.id)); return true } catch (r) { return Api.authFailed(r) ? null : false }
   }
 }

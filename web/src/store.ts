@@ -19,7 +19,8 @@ export const Store = {
   get deviceId(): string { let d = get('deviceId'); if (!d) { d = randomId(); set('deviceId', d) } return d },
   get sso() { return get('sso') }, get auth() { return get('auth') }, get lb() { return get('lb') }, get refresh() { return get('refresh') },
   get uniqueId() { return get('uniqueId') }, get subscriberId() { return get('subscriberId') }, get uid() { return get('uid') },
-  setAuth(a: string) { set('auth', a) },
+  /** [refresh] is stored only when Jio sends a new one. */
+  setAuth(a: string, refresh?: string) { set('auth', a); if (refresh) set('refresh', refresh) },
   get loggedIn() { return this.sso !== '' },
   get freeOnly() { return get('freeOnly') === '1' },
   set freeOnly(v: boolean) { if (v) set('freeOnly', '1'); else del('freeOnly') },

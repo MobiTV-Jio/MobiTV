@@ -46,7 +46,7 @@ export function settingsScreen(p?: { cat?: number }): Screen {
     if (signingOut) return
     signingOut = true; signOutState = 'Signing out…'; render()
     await Api.logoutRemote()
-    Store.clear(); Store.freeOnly = true; Catalog.reset() // back to the free channels
+    Api.Session.expired = false; Store.clear(); Store.freeOnly = true; Catalog.reset() // back to the free channels
     App.go('home')
   }
 

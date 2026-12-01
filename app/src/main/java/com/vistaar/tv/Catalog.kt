@@ -190,16 +190,28 @@ object Catalog {
         val pool = Executors.newFixedThreadPool(8)
         val found = HashSet<Long>()
         var done = 0
+        val halted = java.util.concurrent.atomic.AtomicBoolean(false)
+        // A dead session says nothing about the plan: stop, keep the saved results, and let the screens ask for a sign-in.
+        fun halt() {
+            if (halted.compareAndSet(false, true)) main.post {
+                if (g != gen) return@post
+                scanning = false
+                playable.addAll(Store.prefs.getString("ok", "")!!.split(",").mapNotNull { it.toLongOrNull() })
+                changed()
+            }
+        }
         c.forEach { ch ->
             pool.execute {
+                if (halted.get()) return@execute
                 val ok = try { Api.streamUrl(ch, null); true } catch (e: Exception) {
+                    if (Api.authFailed(e.message)) { halt(); return@execute }
                     // Some channels only answer with a programme id: retry those the old way, unless the plan itself refused it (code 3012).
-                    val again = e.message?.contains("3012") != true && try { Api.streamUrl(ch, Api.nowPlaying(ch.id)); true } catch (_: Exception) { false }
+                    val again = e.message?.contains("3012") != true && try { Api.streamUrl(ch, Api.nowPlaying(ch.id)); true } catch (r: Exception) { if (Api.authFailed(r.message)) { halt(); return@execute }; false }
                     if (!again && !quiet) android.util.Log.d("Vistaar", "not playable: ${ch.name} (${e.message?.take(60)})")
                     again
                 }
                 main.post {
-                    if (g != gen) return@post
+                    if (g != gen || halted.get()) return@post
                     if (ok) { playable.add(ch.id); found.add(ch.id) }
                     if (!quiet) scanned++
                     if (++done == c.size) {
