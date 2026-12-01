@@ -30,10 +30,10 @@ App.register('disclaimer', disclaimerScreen)
 
 import * as Api from './api'
 import { Catalog } from './catalog'
-import { resolve } from './playback'
+import { Engine, resolve } from './playback'
 import { Free } from './free'
 import { logoBox } from './ui/widgets'
-;(window as any).__v = { Api, Catalog, Free, logoBox, resolve, App } // debugging hook (used by the emulator test scripts)
+;(window as any).__v = { Api, Catalog, Free, logoBox, resolve, Engine, App } // debugging hook (used by the emulator test scripts)
 
 Platform.init()
 App.start()

@@ -1,4 +1,5 @@
 import Hls from 'hls.js'
+import type * as DashJs from 'dashjs'
 import * as Api from './api'
 import { Epg } from './catalog'
 import { Platform } from './platform'
@@ -32,11 +33,36 @@ function b64ToBuf(b64: string): ArrayBuffer {
   return u.buffer
 }
 
+/**
+ * Tizen has no helper service for the key fetch. fetch() from a real Tizen webview gets refused by Jio's backend in
+ * cases where an identical request works over XMLHttpRequest or a native stack -- some lower-level difference
+ * (most likely TLS/connection fingerprinting) that header spoofing alone doesn't explain. XHR is the other request
+ * primitive Tizen's older Chromium build offers, and it goes through a different path internally, so it's worth
+ * trying here instead of fetch() for just this one request.
+ */
+export function fetchKeyViaXhr(url: string, headers: Record<string, string>): Promise<ArrayBuffer> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest()
+    xhr.open('GET', url, true)
+    xhr.responseType = 'arraybuffer'
+    for (const k of Object.keys(headers)) xhr.setRequestHeader(k, headers[k])
+    xhr.onload = () => {
+      if (xhr.status < 200 || xhr.status > 299) return reject(new Error('key HTTP ' + xhr.status))
+      const data = xhr.response as ArrayBuffer
+      if (!data || !data.byteLength) return reject(new Error('key response was empty'))
+      resolve(data)
+    }
+    xhr.onerror = () => reject(new Error('key HTTP 0'))
+    xhr.send()
+  })
+}
+
 export interface Level { index: number; height: number; bitrate: number }
 export interface AudioOpt { index: number; name: string; key: string; selected: boolean }
 
 export class Engine {
   hls: Hls | null = null
+  dash: DashJs.MediaPlayerClass | null = null
   gen = 0
   ch: Channel | null = null
   onFirstFrame: (() => void) | null = null
@@ -54,10 +80,10 @@ export class Engine {
     const g = this.gen
     const v = this.video
     v.muted = this.preview
-    if (r.play.dash) { if (this.onError) this.onError('This channel uses DRM playback, which is not supported on this TV yet.'); return }
     if (ch.url) { // third-party stream: the TV's own player (no CORS needed, no Jio tokens ever sent)
       v.src = r.play.url; v.play().catch(() => {}); return
     }
+    if (r.play.dash) return this.loadDash(ch, r, g)
     const tok = tokenOf(r.play.url)
     const Base = (Hls as any).DefaultConfig.loader
     const chId = ch.id
@@ -72,15 +98,9 @@ export class Engine {
         const fail = (e: unknown) => callbacks.onError({ code: 0, text: String((e as Error) && (e as Error).message) }, context, null, {})
         // Tizen has no helper service, and asking hls.js's own XHR loader to carry the auth headers (via xhrSetup) was
         // only ever "best effort" -- some never reached Jio's CDN, which is why encrypted channels 403'd on the key
-        // fetch. A direct, authenticated fetch() for just this one request reliably carries them instead.
+        // fetch. A direct, authenticated request for just this one request carries them instead (see fetchKeyViaXhr).
         if (Platform.isTizen) {
-          fetch(context.url, { headers: Api.authHeaders(chId, 0), cache: 'no-store' })
-            .then(async (res) => {
-              if (!res.ok) throw new Error('key HTTP ' + res.status)
-              const data = await res.arrayBuffer()
-              if (!data.byteLength) throw new Error('key response was empty')
-              done(data)
-            }).catch(fail)
+          fetchKeyViaXhr(context.url, Api.authHeaders(chId, 0)).then(done).catch(fail)
           return
         }
         if (!Platform.hasService) return super.load(context, config, callbacks)
@@ -112,9 +132,34 @@ export class Engine {
     v.play().catch(() => {})
   }
 
+  /**
+   * Channels Jio only serves as DASH/Widevine now (their legacy AES-HLS path is dead for some channels; see
+   * parsePlay). Mirrors Streams.kt's DashMediaSource setup: the same auth headers go on the manifest/segment
+   * requests and the licence request. The CDN authorises the manifest via its signed URL and then sets a
+   * same-path cookie for segments (see the Set-Cookie on the .mpd response), so segment requests need credentials
+   * sent, not the auth headers themselves.
+   */
+  private async loadDash(ch: Channel, r: Resolved, g: number) {
+    const v = this.video
+    const headers = Api.authHeaders(ch.id, r.cur ? r.cur.srno : 0)
+    const dashjs = await import('dashjs') // heavy and DOM-dependent: only pulled in for channels that actually need it
+    if (g !== this.gen) return // the user moved on before this loaded
+    const player = dashjs.MediaPlayer().create()
+    this.dash = player
+    if (r.play.license) {
+      player.setProtectionData({ 'com.widevine.alpha': { serverURL: r.play.license, httpRequestHeaders: headers } })
+    }
+    for (const t of ['MPD', 'MediaSegment', 'InitializationSegment']) {
+      try { player.setXHRWithCredentialsForType(t, true) } catch { /* older dash.js: ignore */ }
+    }
+    player.on('error', (e: any) => { if (g === this.gen && this.onError) this.onError('dash ' + (e && e.error && (e.error.code || e.error)) + (e && e.error && e.error.message ? ' ' + e.error.message : '')) })
+    player.initialize(v, r.play.url, true)
+  }
+
   stop() {
     this.gen++
     if (this.hls) { try { this.hls.destroy() } catch { /* ignore */ } this.hls = null }
+    if (this.dash) { try { this.dash.destroy() } catch { /* ignore */ } this.dash = null }
     const v = this.video
     v.pause(); v.removeAttribute('src'); try { v.load() } catch { /* ignore */ }
   }
