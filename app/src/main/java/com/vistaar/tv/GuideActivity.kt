@@ -14,6 +14,7 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import java.text.SimpleDateFormat
@@ -179,6 +180,11 @@ class GuideActivity : Activity() {
         if (req == REQ_PLAY) data?.getLongExtra("id", -1)?.let { if (it >= 0) channels.indexOfFirst { c -> c.id == it }.let { pos -> if (pos >= 0) focusRow(pos, System.currentTimeMillis()) } }
     }
 
+    private fun playCatchup(ch: Channel, p: Program) = startActivity(Intent(this, PlayerActivity::class.java)
+        .putExtra("id", ch.id).putExtra("replaySrno", p.srno).putExtra("replayTitle", p.title)
+        .putExtra("replayShowtime", p.showtime).putExtra("replayStart", p.start).putExtra("replayEnd", p.end)
+        .putExtra("replayDesc", p.desc))
+
     // ---------------------------------------------------------------- time bar and window
 
     private fun paintTimeBar() {
@@ -321,7 +327,8 @@ class GuideActivity : Activity() {
     private fun blockView(h: RowHolder, ch: Channel, p: Program?, b: Timeline.Block?, now: Long): View {
         val airing = p != null && now in p.start until p.end
         val past = p != null && p.end <= now
-        val idle = if (p == null) 0xFF16191F.toInt() else if (airing) 0xFF20242C.toInt() else if (past) 0xFF0E1014.toInt() else 0xFF16191F.toInt()
+        val idle = if (p == null) 0xFF16191F.toInt() else if (airing) 0xFF20242C.toInt()
+            else if (past) (if (p.catchup) 0xFF0E1014.toInt() else 0xFF0A0B0D.toInt()) else 0xFF16191F.toInt()
         val wide = (b?.w ?: Timeline.GRID_W) > 170
         val text = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL; setPadding(px(16), 0, px(16), 0)
@@ -339,7 +346,11 @@ class GuideActivity : Activity() {
             val skin = onFocusChangeListener
             setOnFocusChangeListener { x, f -> skin.onFocusChange(x, f); if (f) onBlockFocus(ch, p) }
             setOnKeyListener { x, code, e -> blockKey(h, x, code, e) }
-            setOnClickListener { if (airing || p == null) play(ch) else showSel(ch, p) }
+            setOnClickListener {
+                if (airing || p == null) play(ch)
+                else if (p.catchup) playCatchup(ch, p)
+                else Toast.makeText(this@GuideActivity, "Catch-up isn't available for this programme", Toast.LENGTH_SHORT).show()
+            }
         }
     }
 
