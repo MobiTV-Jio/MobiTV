@@ -1,15 +1,16 @@
 import { Catalog } from '../catalog'
 import { clear, h, icon } from '../dom'
 import { focused, focusFirst, setFocus } from '../nav/focus'
-import { Engine, resolve, type Resolved } from '../playback'
+import { Engine, resolve, resolveCatchup, type Resolved } from '../playback'
 import { Store } from '../store'
 import type { Channel, Program } from '../types'
-import { App, type Name, type Screen } from './app'
+import { App, askSignIn, type Name, type Screen } from './app'
+import { Session, authFailed } from '../api'
 import { fmtTime, langName, liveBadge, logoBox, progressBar } from './widgets'
 
 /** Full-screen playback: info overlay, channel zapping with neighbour prefetch, quality/audio sheet, error card. Port of PlayerActivity. */
 
-interface Params { id: string; list?: 'jio' | 'free' | 'hd' | 'favs'; chs?: Channel[]; from?: { name: Name; params?: any } }
+interface Params { id: string; list?: 'jio' | 'free' | 'hd' | 'favs'; chs?: Channel[]; from?: { name: Name; params?: any }; replay?: Program }
 
 export function playerScreen(p: Params): Screen {
   const want = p.id
@@ -22,6 +23,7 @@ export function playerScreen(p: Params): Screen {
   const engine = new Engine(video, false)
   const ready = new Map<string, Resolved>()
   let gen = 0, retries = 0, lastId = '', program: Program | null = null, upcoming: Program | null = null
+  let replay: Program | null = p.replay || null
   let hideTimer = 0, tickTimer = 0, aspect = 0
   const ASPECTS: Array<[string, string]> = [['contain', 'Fit'], ['cover', 'Zoom'], ['fill', 'Stretch']]
   let panelOpen = false, errorShown = false
@@ -39,12 +41,13 @@ export function playerScreen(p: Params): Screen {
   const aspB = ctl('aspect', 'Fit', () => { aspect = (aspect + 1) % ASPECTS.length; video.style.objectFit = ASPECTS[aspect][0]; labels(); bump() })
   const guideB = ctl('guide', 'Guide', () => { const c = channels[index]; App.go('guide', { id: c.id, from: { name: 'player', params: p } }) })
   const controls = h('div', { class: 'ctl' }, favB, qualB, audB, aspB, guideB)
+  const live = liveBadge()
   const hud = h('div', { class: 'hud hide' },
     h('div', { class: 'grad' }),
     h('div', { class: 'btn small close', f: true, onclick: () => leave() }, icon('left', 22), 'Back to channels'),
     h('div', { class: 'info' },
       h('div', { class: 'ch' }, logoSlot, h('div', null, chName, chNum), star),
-      ptitle, h('div', { class: 'pmeta' }, liveBadge(), pmeta), timeRow, controls,
+      ptitle, h('div', { class: 'pmeta' }, live, pmeta), timeRow, controls,
       h('div', { class: 'tip' }, '▲ ▼ show the guide, then change channel   ·   OK controls   ·   Back to leave')))
 
   // ---- panel + error
@@ -61,6 +64,12 @@ export function playerScreen(p: Params): Screen {
   engine.onFirstFrame = () => { loading.textContent = ''; Catalog.clearBad(channels[index].id); retries = 0 }
   engine.onTracks = () => labels()
   engine.onError = (msg) => {
+    if (replay) { // a catch-up stream that "resolved" OK but won't actually play: retry it, then give up on catch-up, not on live
+      const pr = replay
+      if (retries++ < 2) { setMeta('Reconnecting…'); reveal(true); tuneReplay(pr) }
+      else showError('Catch-up unavailable', pr.title + " can't be played back right now. Try watching live instead.")
+      return
+    }
     ready.delete(channels[index].id)
     if (retries++ < 2) { setMeta('Reconnecting…'); reveal(true); tune(index) }
     else { Catalog.markBad(channels[index].id); showError('Playback error', 'The stream stopped (' + String(msg).slice(0, 60) + '). Check your connection and try again.') }
@@ -75,10 +84,14 @@ export function playerScreen(p: Params): Screen {
   }
   function hideHud() { if (!panelOpen && !errorShown) { hud.classList.add('hide'); setFocus(null) } }
   function bump() { if (hudOn() && !panelOpen) { clearTimeout(hideTimer); hideTimer = window.setTimeout(hideHud, 7000) } }
-  function progress() { const pr = program; if (!pr) return; (bar.firstChild as HTMLElement).style.width = Math.max(0, Math.min(1, (Date.now() - pr.start) / Math.max(1, pr.end - pr.start))) * 100 + '%' }
+  function progress() {
+    if (replay) { const d = video.duration; (bar.firstChild as HTMLElement).style.width = (d > 0 ? Math.max(0, Math.min(1, video.currentTime / d)) : 0) * 100 + '%'; return }
+    const pr = program; if (!pr) return; (bar.firstChild as HTMLElement).style.width = Math.max(0, Math.min(1, (Date.now() - pr.start) / Math.max(1, pr.end - pr.start))) * 100 + '%'
+  }
   function setMeta(s: string) { pmeta.textContent = s }
   function labels() {
     const ch = channels[index]
+    live.textContent = replay ? 'CATCH UP' : 'LIVE'
     const fav = Catalog.isFav(ch.id)
     favB.lastChild!.textContent = fav ? 'Favourited' : 'Favourite'
     favB.firstChild!.parentNode!.replaceChild(icon(fav ? 'star' : 'starO', 24), favB.firstChild!)
@@ -138,7 +151,7 @@ export function playerScreen(p: Params): Screen {
     index = (i + channels.length) % channels.length
     const ch = channels[index]; const g = ++gen
     if (ch.id !== lastId) { retries = 0; aspect = aspect } // new channel: fresh retry budget
-    hideError(); lastId = ch.id; program = null; upcoming = null
+    hideError(); lastId = ch.id; program = null; upcoming = null; replay = null
     showLoading()
     try {
       const cached = ready.get(ch.id); ready.delete(ch.id)
@@ -151,9 +164,27 @@ export function playerScreen(p: Params): Screen {
     } catch (e) {
       if (g !== gen) return
       const msg = String((e as Error).message || '')
+      if (!ch.url && Session.expired) { showError('Session expired', 'Sign in again to watch your Jio channels.'); askSignIn(); return }
       showError('Channel unavailable', (ch.url ? `${ch.name} can't be played right now. Free streams go offline often, so try another channel.`
-        : msg.indexOf('419') >= 0 ? 'Your Jio session has expired. Sign out and sign in again from Settings.'
+        : authFailed(e) ? 'Couldn’t renew your Jio session. Check your connection and try again.'
         : `${ch.name} can't be played right now. It may not be part of your plan, or the broadcaster is off air.`) + '\n(' + msg.slice(0, 90) + ')')
+    }
+  }
+  /** Plays a past programme's catch-up stream on the current channel, instead of resolving what's live. */
+  async function tuneReplay(pr: Program) {
+    const ch = channels[index]; const g = ++gen
+    if (ch.id !== lastId) { retries = 0; aspect = aspect }
+    hideError(); lastId = ch.id; program = pr; upcoming = null; replay = pr
+    showLoading()
+    try {
+      const r = await resolveCatchup(ch, pr)
+      if (g !== gen) return
+      engine.load(ch, r)
+      showInfo()
+      prefetch(index + 1); prefetch(index - 1)
+    } catch (e) {
+      if (g !== gen) return
+      showError('Catch-up unavailable', pr.title + " can't be played back right now. Try watching live instead.")
     }
   }
   /** Warms the next/previous Jio channel so a channel change doesn't wait on two round trips. */
@@ -165,7 +196,7 @@ export function playerScreen(p: Params): Screen {
     resolve(ch).then((r) => ready.set(ch.id, r)).catch(() => {})
   }
 
-  tune(index)
+  if (replay) tuneReplay(replay); else tune(index)
 
   return {
     el,
