@@ -16,7 +16,7 @@ export interface Channel {
   premium: boolean
 }
 
-export interface Program { srno: number; title: string; showtime: string; start: number; end: number; desc: string }
+export interface Program { srno: number; title: string; showtime: string; start: number; end: number; desc: string; catchup: boolean }
 
 export interface Play { url: string; dash: boolean; license: string }
 

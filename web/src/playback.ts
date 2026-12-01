@@ -17,6 +17,11 @@ export async function resolve(ch: Channel): Promise<Resolved> {
   return { cur, nxt: Epg.next(epg), play: await Api.streamUrl(ch, cur), at: Date.now() }
 }
 
+/** Catch-up playback of a specific past programme, bypassing the live now-playing lookup. */
+export async function resolveCatchup(ch: Channel, p: Program): Promise<Resolved> {
+  return { cur: p, nxt: null, play: await Api.catchupUrl(ch, p), at: Date.now() }
+}
+
 /** Jio puts a token in the master playlist URL and wants it on every later request; browsers can't replay the CDN cookie, but the raw token works as a query. */
 export const tokenOf = (url: string) => { const m = /[?&]__hdnea__=([^&]+)/.exec(url); return m ? m[1] : '' }
 export const withToken = (u: string, tok: string) => (tok && u.indexOf('__hdnea__') < 0 ? u + (u.indexOf('?') < 0 ? '?' : '&') + '__hdnea__=' + tok : u)

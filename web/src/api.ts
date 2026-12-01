@@ -72,6 +72,7 @@ export async function verifyOtp(phone: string, otp: string): Promise<string | nu
     return DEVICE_LIMIT
   }
   if (!d.ssoToken || !user) return 'Unexpected login response: ' + t.slice(0, 160)
+  Session.expired = false
   Store.save({ sso: d.ssoToken, auth: d.authToken || '', refresh: d.refreshToken || '', lb: d.lbCookie || '', uniqueId: user.unique || '', subscriberId: user.subscriberId || '', uid: user.uid || '' })
   return null
 }
@@ -90,6 +91,7 @@ export async function expireAllUsers(): Promise<string | null> {
   if (code < 200 || code > 299 || !d.ssoToken || !d.authToken) return String(root.message || `Could not log out the other devices (${code}).`).slice(0, 120)
   pending = null
   if (!p.unique || !p.sub) return 'Other devices were logged out. Send a new code to sign in.'
+  Session.expired = false
   Store.save({ sso: d.ssoToken, auth: d.authToken, refresh: d.refreshToken || '', lb: p.lb, uniqueId: p.unique, subscriberId: p.sub, uid: p.uid })
   return null
 }
@@ -142,7 +144,7 @@ export async function epg(channelId: string, offset = 0): Promise<Program[]> {
   try {
     const arr = JSON.parse(await get(LISTS + `v1.3/getepg/get?offset=${offset}&channel_id=${channelId}&langId=6`)).epg
     const ms = (v: number) => (v < 1e11 ? v * 1000 : v)
-    return (arr || []).map((x: any): Program => ({ srno: Number(x.srno) || 0, title: String(x.showname || ''), showtime: String(x.showtime || ''), start: ms(Number(x.startEpoch)), end: ms(Number(x.endEpoch)), desc: String(x.description || '') }))
+    return (arr || []).map((x: any): Program => ({ srno: Number(x.srno) || 0, title: String(x.showname || ''), showtime: String(x.showtime || ''), start: ms(Number(x.startEpoch)), end: ms(Number(x.endEpoch)), desc: String(x.description || ''), catchup: !!x.isCatchupAvailable }))
       .sort((a: Program, b: Program) => a.start - b.start)
   } catch { return [] }
 }
@@ -159,11 +161,19 @@ const sdkHeaders = (channelId: string): Headers => ({
   subscriberId: Store.subscriberId, lbcookie: Store.lb || '1',
 })
 
+/** [expired]: Jio refused to renew the session; stays set until the next sign-in or sign-out. */
+export const Session = { expired: false }
+/** A 4xx from the refresh call is Jio saying no; timeouts, rate limits and server errors are temporary. */
+export const refreshRejected = (code: number) => code >= 400 && code <= 499 && code !== 408 && code !== 429
+/** True for a stream lookup that failed because the access token is no longer accepted. */
+export const authFailed = (e: unknown) => String((e as Error).message).indexOf('Playback HTTP 419') === 0
+
 let refreshing: Promise<boolean> | null = null
 /** HTTP 419 = access token expired: trade the refresh token for a new one. [stale] is the token the failed call used, so concurrent callers refresh once. */
 function refreshAuth(stale: string): Promise<boolean> {
   if (Store.auth !== stale) return Promise.resolve(true)
-  if (!Store.refresh) return Promise.resolve(false)
+  if (Session.expired) return Promise.resolve(false) // only a new sign-in helps
+  if (!Store.refresh) { Session.expired = true; return Promise.resolve(false) }
   if (refreshing) return refreshing
   refreshing = (async () => {
     try {
@@ -171,11 +181,12 @@ function refreshAuth(stale: string): Promise<boolean> {
         method: 'POST', body: JSON.stringify({ appName: APP_NAME, deviceId: Store.deviceId, refreshToken: Store.refresh }),
         headers: { 'Content-Type': 'application/json', accesstoken: Store.auth, devicetype: 'phone', versionCode: '424', os: 'android', uniqueId: Store.uniqueId },
       })
+      if (refreshRejected(code) && Store.auth === stale) Session.expired = true
       if (code < 200 || code > 299) return false
       const root = JSON.parse(t)
-      const auth = (root.data || root).authToken
-      if (!auth) return false
-      Store.setAuth(auth)
+      const d = root.data || root
+      if (!d.authToken) return false
+      Store.setAuth(d.authToken, d.refreshToken)
       return true
     } catch { return false } finally { refreshing = null }
   })()
@@ -193,12 +204,8 @@ export async function beginSession(): Promise<void> {
   if (code === 419 && (await refreshAuth(stale))) code = await go()
 }
 
-export async function streamUrl(ch: Channel, p: Program | null): Promise<Play> {
-  const srno = p ? p.srno : 0
-  const body = new URLSearchParams({
-    stream_type: 'Seek', channel_id: ch.id, programId: String(srno), showtime: (p ? p.showtime : '000000').replace(/:/g, ''),
-    srno: '20' + String(srno).slice(0, -6), begin: '', end: '',
-  }).toString()
+/** POSTs [body] to geturl, retrying once on a 419 (stale token), and parses the Play result shared by every stream_type. */
+async function geturl(ch: Channel, body: string): Promise<Play> {
   const go = () => call(PLAYBACK + 'v1.1/geturl?langId=6', { method: 'POST', headers: { ...sdkHeaders(ch.id), 'Content-Type': 'application/x-www-form-urlencoded' }, body })
   const stale = Store.auth
   let r = await go()
@@ -212,4 +219,26 @@ export async function streamUrl(ch: Channel, p: Program | null): Promise<Play> {
   const license: string = (mpd && mpd.key) || ''
   if (dash && !license) throw new ApiError('DASH stream without licence URL')
   return { url, dash, license }
+}
+
+export async function streamUrl(ch: Channel, p: Program | null): Promise<Play> {
+  const srno = p ? p.srno : 0
+  const body = new URLSearchParams({
+    stream_type: 'Seek', channel_id: ch.id, programId: String(srno), showtime: (p ? p.showtime : '000000').replace(/:/g, ''),
+    srno: '20' + String(srno).slice(0, -6), begin: '', end: '',
+  }).toString()
+  return geturl(ch, body)
+}
+
+/**
+ * Catch-up playback of a past programme: a distinct stream_type from the live/retry Seek request streamUrl sends,
+ * verified against Jio directly -- Seek always returns the live stream regardless of the programme passed, while
+ * Catchup returns a stream at a different CDN path carrying the programme's own time window (begin/end as epoch ms).
+ */
+export async function catchupUrl(ch: Channel, p: Program): Promise<Play> {
+  const body = new URLSearchParams({
+    stream_type: 'Catchup', channel_id: ch.id, programId: String(p.srno), showtime: '000000',
+    srno: String(p.srno), begin: String(p.start), end: String(p.end),
+  }).toString()
+  return geturl(ch, body)
 }
