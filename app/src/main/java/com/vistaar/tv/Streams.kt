@@ -23,6 +23,9 @@ object Streams {
         return Resolved(cur, nxt, Api.streamUrl(ch, cur), System.currentTimeMillis())
     }
 
+    /** Catch-up playback of a specific past programme, bypassing the live now-playing lookup. */
+    fun resolveCatchup(ch: Channel, p: Program): Resolved = Resolved(p, null, Api.catchupUrl(ch, p), System.currentTimeMillis())
+
     /** Free (third-party) streams get their own user agent and referrer and never see Jio tokens; Jio streams get the app's headers. */
     fun source(ch: Channel, play: Play, srno: Long): MediaSource {
         // The CDN hands out its auth cookie on the master playlist; variants/segments need it replayed.
