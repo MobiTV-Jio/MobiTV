@@ -61,6 +61,7 @@ class PlayerActivity : Activity() {
     private lateinit var bar: Bar
     private lateinit var qualityBtn: View
     private lateinit var guideBtn: View
+    private lateinit var watchLiveBtn: View
     private lateinit var qualityLabel: TextView
     private lateinit var aspectLabel: TextView
     private lateinit var favIcon: ImageView
@@ -191,9 +192,10 @@ class PlayerActivity : Activity() {
         aspectLabel = aspect.getChildAt(1) as TextView
         val guide = control(R.drawable.ic_guide, "Guide", "Programme guide") { startActivity(Intent(this, GuideActivity::class.java).putExtra("id", channels[index].id)) }
         guideBtn = guide
+        watchLiveBtn = control(R.drawable.ic_play, "Watch Live", "Watch live") { tune(index) }
         val row = LinearLayout(this).apply {
             noClip(); gravity = Gravity.CENTER_VERTICAL
-            listOf(fav, qualityBtn, audio, aspect, guide).forEachIndexed { i, v ->
+            listOf(fav, qualityBtn, audio, aspect, guide, watchLiveBtn).forEachIndexed { i, v ->
                 addView(v, LinearLayout.LayoutParams(-2, px(64)).apply { if (i > 0) marginStart = px(16) })
             }
         }
@@ -293,6 +295,7 @@ class PlayerActivity : Activity() {
         qualityLabel.text = "Quality: " + (if (h != null && h > 0) "${h}p" else "Auto")
         aspectLabel.text = modes[mode].second
         guideBtn.visibility = if (channels[index].url.isEmpty()) View.VISIBLE else View.GONE // free channels have no guide
+        watchLiveBtn.visibility = if (replay != null) View.VISIBLE else View.GONE
         val fav = Catalog.isFav(channels[index].id)
         favIcon.setImageResource(if (fav) R.drawable.ic_star else R.drawable.ic_star_outline); favIcon.tag = if (fav) "a" else "p"; favIcon.setColorFilter(if (fav) N.ACCENT else N.TEXT)
         favLabel.text = if (fav) "Favourited" else "Favourite"; star.visibility = if (fav) View.VISIBLE else View.GONE
@@ -451,7 +454,7 @@ class PlayerActivity : Activity() {
             val prefer = (listOfNotNull(LANG_CODES[ch.lang]) + Store.langs.mapNotNull { LANG_CODES[it] }).distinct()
             player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setPreferredAudioLanguages(*prefer.toTypedArray()).build()
         }
-        hideError(); lastId = ch.id; program = null; upcoming = null
+        hideError(); lastId = ch.id; program = null; upcoming = null; replay = null
         tuneAt = System.currentTimeMillis()
         if (audit) { ui.removeCallbacks(auditNext); ui.postDelayed(auditNext, 8_000) }
         showLoading()
@@ -523,16 +526,19 @@ class PlayerActivity : Activity() {
         prefetcher.execute { try { ready[ch.id] = Streams.resolve(ch) } catch (_: Exception) { } }
     }
 
+    /** Zaps to channel index [i]; while watching catch-up, asks first so an accidental press can't lose the viewer's place. */
+    private fun zap(i: Int) { if (replay != null) confirmSwitchToLive { tune(i) } else tune(i) }
+
     override fun onKeyDown(code: Int, e: KeyEvent): Boolean {
         if (panelOpen || errorShown) return super.onKeyDown(code, e) // let the sheet / error buttons handle focus movement
         val wasBarVisible = barVisible // before bump(): a hidden guide must not count as showing
         bump()
         return when (code) {
             // Up/Down first bring up the guide on the picture; only while it is showing do they change the channel. The remote's CH +/- always change it.
-            KeyEvent.KEYCODE_DPAD_UP -> { if (wasBarVisible) tune(index - 1) else showInfo(); true }
-            KeyEvent.KEYCODE_DPAD_DOWN -> { if (wasBarVisible) tune(index + 1) else showInfo(); true }
-            KeyEvent.KEYCODE_CHANNEL_UP -> { tune(index - 1); true }
-            KeyEvent.KEYCODE_CHANNEL_DOWN -> { tune(index + 1); true }
+            KeyEvent.KEYCODE_DPAD_UP -> { if (wasBarVisible) zap(index - 1) else showInfo(); true }
+            KeyEvent.KEYCODE_DPAD_DOWN -> { if (wasBarVisible) zap(index + 1) else showInfo(); true }
+            KeyEvent.KEYCODE_CHANNEL_UP -> { zap(index - 1); true }
+            KeyEvent.KEYCODE_CHANNEL_DOWN -> { zap(index + 1); true }
             // Reaching here means no focused control took the key: bring the hud up and focus its controls.
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_INFO -> { showInfo(focus = true); true }
             KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> if (!barVisible) { showInfo(focus = true); true } else super.onKeyDown(code, e)
