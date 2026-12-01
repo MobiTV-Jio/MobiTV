@@ -39,7 +39,12 @@ export function playerScreen(p: Params): Screen {
   const qualB = ctl('quality', 'Quality', () => openQuality())
   const audB = ctl('audio', 'Audio', () => openAudio())
   const aspB = ctl('aspect', 'Fit', () => { aspect = (aspect + 1) % ASPECTS.length; video.style.objectFit = ASPECTS[aspect][0]; labels(); bump() })
-  const guideB = ctl('guide', 'Guide', () => { const c = channels[index]; App.go('guide', { id: c.id, from: { name: 'player', params: p } }) })
+  const guideB = ctl('guide', 'Guide', () => {
+    const c = channels[index]
+    // carry the *current* channel/replay state back, not the stale params this screen was opened with -- otherwise Back
+    // from Guide can recreate the player with a channel or catch-up programme the viewer already left.
+    App.go('guide', { id: c.id, from: { name: 'player', params: { ...p, id: c.id, replay: replay || undefined } } })
+  })
   const watchLiveB = ctl('play', 'Watch Live', () => tune(index))
   const controls = h('div', { class: 'ctl' }, favB, qualB, audB, aspB, guideB, watchLiveB)
   const live = liveBadge()

@@ -24,6 +24,16 @@ import java.util.Locale
  * Programme guide: a time grid. Channels down the left, a 3-hour window of programmes across, the focused programme described above.
  * Left/Right move between programmes (and slide the window at its edges), Up/Down between channels at the same time.
  */
+/** What pressing OK on a programme block does: live/free channels and the airing block always play; a future
+ *  block only shows its details; a past block plays catch-up if the channel allows it, otherwise explains why not. */
+enum class BlockAction { LIVE, SELECT, CATCHUP, UNAVAILABLE }
+fun blockAction(p: Program?, airing: Boolean, past: Boolean): BlockAction = when {
+    airing || p == null -> BlockAction.LIVE
+    !past -> BlockAction.SELECT
+    p.catchup -> BlockAction.CATCHUP
+    else -> BlockAction.UNAVAILABLE
+}
+
 class GuideActivity : Activity() {
     private companion object {
         /** Days the day picker offers (today and the next six), if Jio's guide returns other days. */
@@ -231,7 +241,7 @@ class GuideActivity : Activity() {
         pTitle.text = p?.title ?: Catalog.label(ch)
         pWhen.text = if (p == null) "${Catalog.label(ch)}  ·  ${Catalog.numberOf(ch.id)}" else "${Catalog.label(ch)}  ·  ${if (airing) "Now  ·  " else ""}${fmt(p.start)} – ${fmt(p.end)}"
         pDesc.text = p?.desc?.ifEmpty { null } ?: if (p == null) "No schedule is available for this channel right now." else ""
-        watch.visibility = if (airing) View.VISIBLE else View.GONE
+        watch.visibility = View.VISIBLE // always reachable, even for a past block, as the escape hatch next to its toast/details
         watch.setOnClickListener { play(ch) }
     }
 
@@ -327,8 +337,9 @@ class GuideActivity : Activity() {
     private fun blockView(h: RowHolder, ch: Channel, p: Program?, b: Timeline.Block?, now: Long): View {
         val airing = p != null && now in p.start until p.end
         val past = p != null && p.end <= now
-        val idle = if (p == null) 0xFF16191F.toInt() else if (airing) 0xFF20242C.toInt()
-            else if (past) (if (p.catchup) 0xFF0E1014.toInt() else 0xFF0A0B0D.toInt()) else 0xFF16191F.toInt()
+        val action = blockAction(p, airing, past)
+        val idle = if (action == BlockAction.UNAVAILABLE) 0xFF0A0B0D.toInt()
+            else if (past) 0xFF0E1014.toInt() else if (airing) 0xFF20242C.toInt() else 0xFF16191F.toInt()
         val wide = (b?.w ?: Timeline.GRID_W) > 170
         val text = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL; setPadding(px(16), 0, px(16), 0)
@@ -347,9 +358,12 @@ class GuideActivity : Activity() {
             setOnFocusChangeListener { x, f -> skin.onFocusChange(x, f); if (f) onBlockFocus(ch, p) }
             setOnKeyListener { x, code, e -> blockKey(h, x, code, e) }
             setOnClickListener {
-                if (airing || p == null) play(ch)
-                else if (p.catchup) playCatchup(ch, p)
-                else Toast.makeText(this@GuideActivity, "Catch-up isn't available for this programme", Toast.LENGTH_SHORT).show()
+                when (action) {
+                    BlockAction.LIVE -> play(ch)
+                    BlockAction.CATCHUP -> playCatchup(ch, p!!)
+                    BlockAction.UNAVAILABLE -> Toast.makeText(this@GuideActivity, "Catch-up isn't available for this programme", Toast.LENGTH_SHORT).show()
+                    BlockAction.SELECT -> {}
+                }
             }
         }
     }
