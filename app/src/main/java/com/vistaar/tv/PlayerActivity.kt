@@ -85,6 +85,7 @@ class PlayerActivity : Activity() {
     private var audioDone = -1L // channel whose remembered audio language has been applied
     private var program: Program? = null
     private var upcoming: Program? = null
+    private var replay: Program? = null // non-null while watching a past programme's catch-up stream instead of this channel's live feed
     private var panelItems: List<Item> = emptyList()
     private var panelPick: (Int) -> Unit = {}
     private val ui = Handler(Looper.getMainLooper())
@@ -112,6 +113,7 @@ class PlayerActivity : Activity() {
                 .filter { !intent.getBooleanExtra("hd", false) || it.hd } // opened from the HD tab: zap through HD only
         index = channels.indexOfFirst { it.id == want }
         if (index < 0) return finish()
+        val replaySrno = intent.getLongExtra("replaySrno", -1)
 
         player = ExoPlayer.Builder(this, DefaultRenderersFactory(this).setEnableDecoderFallback(true))
             // start playing after 1s of media instead of the 2.5s default
@@ -121,6 +123,12 @@ class PlayerActivity : Activity() {
                 override fun onPlayerError(e: PlaybackException) {
                     val http = e.cause as? HttpDataSource.InvalidResponseCodeException
                     android.util.Log.e("Vistaar", "player error ${e.errorCodeName}: ${e.cause} uri=${http?.dataSpec?.uri?.let { it.host + it.path }}")
+                    val replaying = replay
+                    if (replaying != null) { // a catch-up stream that "resolved" OK but won't actually play: retry it, then give up on catch-up, not on live
+                        if (retries++ < 2) { setMeta("Reconnecting…"); reveal(true); tuneReplay(replaying) }
+                        else showError("Catch-up unavailable", "${replaying.title} can't be played back right now. Try watching live instead.")
+                        return
+                    }
                     // Live token/edge expiry: re-resolve the URL a couple of times instead of dying.
                     ready.remove(channels[index].id) // its URL may be what expired
                     if (retries++ < 2) { setMeta("Reconnecting…"); reveal(true); tune(index) }
@@ -151,7 +159,10 @@ class PlayerActivity : Activity() {
             addView(noAudio, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { setMargins(0, px(54), px(96), 0) })
             addView(errorCard, FrameLayout.LayoutParams(-1, -1))
         })
-        tune(index)
+        if (replaySrno >= 0) tuneReplay(Program(replaySrno, intent.getStringExtra("replayTitle") ?: "",
+            intent.getStringExtra("replayShowtime") ?: "", intent.getLongExtra("replayStart", 0),
+            intent.getLongExtra("replayEnd", 0), intent.getStringExtra("replayDesc") ?: "", catchup = true))
+        else tune(index)
     }
 
     // ---------------------------------------------------------------- UI
@@ -263,6 +274,7 @@ class PlayerActivity : Activity() {
     // ---------------------------------------------------------------- info hud
 
     private fun refreshProgress() {
+        if (replay != null) { val d = player.duration; bar.progress = if (d > 0) player.currentPosition.toFloat() / d else 0f; return }
         val p = program ?: return
         bar.progress = (System.currentTimeMillis() - p.start).toFloat() / (p.end - p.start).coerceAtLeast(1)
     }
@@ -276,6 +288,7 @@ class PlayerActivity : Activity() {
 
     private fun updateLabels() {
         if (!::qualityLabel.isInitialized) return
+        (liveTag as TextView).text = if (replay != null) "CATCH UP" else "LIVE"
         val h = selectedVideoHeight()
         qualityLabel.text = "Quality: " + (if (h != null && h > 0) "${h}p" else "Auto")
         aspectLabel.text = modes[mode].second
@@ -457,11 +470,46 @@ class PlayerActivity : Activity() {
                 }
             } catch (e: Exception) {
                 runOnUiThread {
-                    if (g == gen) showError("Channel unavailable", when {
+                    if (g == gen && ch.url.isEmpty() && Api.sessionExpired) { showError("Session expired", "Sign in again to watch your Jio channels."); askSignIn() }
+                    else if (g == gen) showError("Channel unavailable", when {
                         ch.url.isNotEmpty() -> "${ch.name} can't be played right now. Free streams go offline often, so try another channel."
-                        e.message?.contains("419") == true -> "Your Jio session has expired. Sign out and sign in again from Settings."
+                        Api.authFailed(e.message) -> "Couldn't renew your Jio session. Check your connection and try again."
                         else -> "${ch.name} can't be played right now. It may not be part of your plan, or the broadcaster is off air."
                     } + "\n(${e.message?.take(90)})")
+                }
+            }
+        }.start()
+    }
+
+    /** Plays a past programme's catch-up stream on the current channel, instead of resolving what's live. */
+    private fun tuneReplay(p: Program) {
+        ui.removeCallbacks(audioCheck); noAudio.visibility = View.GONE
+        val ch = channels[index]; val g = ++gen
+        if (ch.id != lastId) {
+            retries = 0
+            player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().clearOverridesOfType(C.TRACK_TYPE_VIDEO).clearOverridesOfType(C.TRACK_TYPE_AUDIO).build()
+        }
+        if (ch.lang <= 0) player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setPreferredAudioLanguages().build()
+        if (ch.lang > 0) {
+            val prefer = (listOfNotNull(LANG_CODES[ch.lang]) + Store.langs.mapNotNull { LANG_CODES[it] }).distinct()
+            player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setPreferredAudioLanguages(*prefer.toTypedArray()).build()
+        }
+        hideError(); lastId = ch.id; program = p; upcoming = null; replay = p
+        tuneAt = System.currentTimeMillis()
+        showLoading()
+        Thread {
+            try {
+                val r = Streams.resolveCatchup(ch, p)
+                runOnUiThread {
+                    if (g != gen) return@runOnUiThread
+                    player.setMediaSource(Streams.source(ch, r.play, p.srno))
+                    player.prepare()
+                    showInfo()
+                    prefetch(index + 1); prefetch(index - 1)
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    if (g == gen) showError("Catch-up unavailable", "${p.title} can't be played back right now. Try watching live instead.\n(${e.message?.take(90)})")
                 }
             }
         }.start()
