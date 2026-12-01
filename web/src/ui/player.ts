@@ -4,7 +4,7 @@ import { focused, focusFirst, setFocus } from '../nav/focus'
 import { Engine, resolve, resolveCatchup, type Resolved } from '../playback'
 import { Store } from '../store'
 import type { Channel, Program } from '../types'
-import { App, askSignIn, type Name, type Screen } from './app'
+import { App, askSignIn, dialog, type Name, type Screen } from './app'
 import { Session, authFailed } from '../api'
 import { fmtTime, langName, liveBadge, logoBox, progressBar } from './widgets'
 
@@ -40,7 +40,8 @@ export function playerScreen(p: Params): Screen {
   const audB = ctl('audio', 'Audio', () => openAudio())
   const aspB = ctl('aspect', 'Fit', () => { aspect = (aspect + 1) % ASPECTS.length; video.style.objectFit = ASPECTS[aspect][0]; labels(); bump() })
   const guideB = ctl('guide', 'Guide', () => { const c = channels[index]; App.go('guide', { id: c.id, from: { name: 'player', params: p } }) })
-  const controls = h('div', { class: 'ctl' }, favB, qualB, audB, aspB, guideB)
+  const watchLiveB = ctl('play', 'Watch Live', () => tune(index))
+  const controls = h('div', { class: 'ctl' }, favB, qualB, audB, aspB, guideB, watchLiveB)
   const live = liveBadge()
   const hud = h('div', { class: 'hud hide' },
     h('div', { class: 'grad' }),
@@ -101,6 +102,7 @@ export function playerScreen(p: Params): Screen {
     aspB.lastChild!.textContent = ASPECTS[aspect][1]
     ;(guideB as HTMLElement).style.display = ch.url ? 'none' : ''
     qualB.style.display = audB.style.display = ch.url ? 'none' : ''
+    ;(watchLiveB as HTMLElement).style.display = replay ? '' : 'none'
   }
   function showLoading() {
     const ch = channels[index]
@@ -187,6 +189,8 @@ export function playerScreen(p: Params): Screen {
       showError('Catch-up unavailable', pr.title + " can't be played back right now. Try watching live instead.")
     }
   }
+  /** Zaps to channel index [i]; while watching catch-up, asks first so an accidental press can't lose the viewer's place. */
+  function zap(i: number) { if (replay) dialog('Switch to live TV?', "You'll leave this catch-up programme.", 'Cancel', 'Switch', () => tune(i)); else tune(i) }
   /** Warms the next/previous Jio channel so a channel change doesn't wait on two round trips. */
   function prefetch(i: number) {
     const ch = channels[(i + channels.length) % channels.length]
@@ -211,11 +215,11 @@ export function playerScreen(p: Params): Screen {
     onKey(a) {
       if (panelOpen || errorShown) return false // let the sheet / error buttons handle focus
       bump()
-      if (a.type === 'chUp') { tune(index - 1); return true }
-      if (a.type === 'chDown') { tune(index + 1); return true }
+      if (a.type === 'chUp') { zap(index - 1); return true }
+      if (a.type === 'chDown') { zap(index + 1); return true }
       if (a.type === 'dir' && (a.dir === 'up' || a.dir === 'down')) { // first press shows what is on; the next one changes channel
         if (!hudOn()) { showInfo(); return true }
-        tune(index + (a.dir === 'up' ? -1 : 1)); return true
+        zap(index + (a.dir === 'up' ? -1 : 1)); return true
       }
       if (a.type === 'ok') { if (!hudOn() || !focused() || !el.contains(focused())) { showInfo(true); return true } return false }
       if (a.type === 'dir' && !hudOn()) { showInfo(true); return true }
