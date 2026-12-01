@@ -63,23 +63,38 @@ export class Engine {
     const chId = ch.id
     class KeyLoader extends Base {
       load(context: any, config: any, callbacks: any) {
-        if (!Platform.hasService || String(context.url).indexOf('.pkey') < 0) return super.load(context, config, callbacks)
+        if (String(context.url).indexOf('.pkey') < 0) return super.load(context, config, callbacks)
         const t0 = performance.now()
+        const done = (data: ArrayBuffer) => {
+          const t1 = performance.now()
+          callbacks.onSuccess({ url: context.url, data }, { aborted: false, loaded: data.byteLength, retry: 0, total: data.byteLength, chunkCount: 1, bwEstimate: 0, loading: { start: t0, first: t1, end: t1 }, parsing: { start: t1, end: t1 }, buffering: { start: 0, first: 0, end: 0 } }, context, null)
+        }
+        const fail = (e: unknown) => callbacks.onError({ code: 0, text: String((e as Error) && (e as Error).message) }, context, null, {})
+        // Tizen has no helper service, and asking hls.js's own XHR loader to carry the auth headers (via xhrSetup) was
+        // only ever "best effort" -- some never reached Jio's CDN, which is why encrypted channels 403'd on the key
+        // fetch. A direct, authenticated fetch() for just this one request reliably carries them instead.
+        if (Platform.isTizen) {
+          fetch(context.url, { headers: Api.authHeaders(chId, 0), cache: 'no-store' })
+            .then(async (res) => {
+              if (!res.ok) throw new Error('key HTTP ' + res.status)
+              const data = await res.arrayBuffer()
+              if (!data.byteLength) throw new Error('key response was empty')
+              done(data)
+            }).catch(fail)
+          return
+        }
+        if (!Platform.hasService) return super.load(context, config, callbacks)
         Platform.luna('fetchBytes', { url: context.url, headers: Api.authHeaders(chId, 0) }).then((res) => {
           if (!res.returnValue || res.status !== 200 || !res.base64) throw new Error('key HTTP ' + (res.status || res.errorText))
-          const data = b64ToBuf(res.base64); const t1 = performance.now()
-          callbacks.onSuccess({ url: context.url, data }, { aborted: false, loaded: data.byteLength, retry: 0, total: data.byteLength, chunkCount: 1, bwEstimate: 0, loading: { start: t0, first: t1, end: t1 }, parsing: { start: t1, end: t1 }, buffering: { start: 0, first: 0, end: 0 } }, context, null)
-        }).catch((e) => callbacks.onError({ code: 0, text: String(e && e.message) }, context, null, {}))
+          done(b64ToBuf(res.base64))
+        }).catch(fail)
       }
     }
     const hls = new Hls({
       loader: KeyLoader as any, enableWorker: false, startFragPrefetch: true,
       maxBufferLength: this.preview ? 8 : 30, backBufferLength: 10,
       xhrSetup: (xhr: XMLHttpRequest, u: string) => {
-        if (u.indexOf('.pkey') >= 0) { // the stream key: webOS fetches it through the helper service; Tizen has none, so send the headers from the page (best effort, see docs/tizen-install.md)
-          if (Platform.isTizen) { const hd = Api.authHeaders(chId, 0); Object.keys(hd).forEach((k) => { try { xhr.setRequestHeader(k, String(hd[k])) } catch { /* forbidden header: the TV sets its own */ } }) }
-          return
-        }
+        if (u.indexOf('.pkey') >= 0) return // the stream key: KeyLoader above fetches it directly (Luna on webOS, fetch() on Tizen), never through this loader
         if (tok && u.indexOf('__hdnea__') < 0) xhr.open('GET', withToken(u, tok), true)
       },
     })
