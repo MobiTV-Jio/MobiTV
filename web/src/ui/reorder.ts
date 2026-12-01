@@ -12,7 +12,7 @@ export const Order = {
   resetAll() { try { Object.keys(window.localStorage).filter((k) => k.indexOf('ord.') === 0).forEach((k) => window.localStorage.removeItem(k)) } catch { /* no storage */ } },
 }
 
-function toast(text: string) {
+export function toast(text: string) {
   const t = document.createElement('div'); t.className = 'toast'; t.textContent = text
   document.body.appendChild(t); window.setTimeout(() => { if (t.parentNode) t.parentNode.removeChild(t) }, 2200)
 }

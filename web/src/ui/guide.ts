@@ -6,6 +6,7 @@ import type { Channel, Program } from '../types'
 import { App, makeHeader, type Name, type Screen } from './app'
 import { Engine, resolve } from '../playback'
 import { artBg, fmtTime, liveBadge, logoBox } from './widgets'
+import { toast } from './reorder'
 
 /**
  * Programme guide: a time grid. Channels down the left, a 3-hour window of programmes across, the focused programme described above.
@@ -106,6 +107,7 @@ export function guideScreen(p?: { id?: string; from?: { name: Name; params?: any
   }
   function stopPreview() { clearTimeout(dwell); previewId = ''; video.classList.remove('on'); if (engine) engine.stop() }
   function play(ch: Channel) { App.go('player', { id: ch.id, from: { name: 'guide', params: p } }) }
+  function playCatchup(ch: Channel, pr: Program) { App.go('player', { id: ch.id, replay: pr, from: { name: 'guide', params: p } }) }
 
   // ---- rows
   function drawRows() {
@@ -152,7 +154,8 @@ export function guideScreen(p?: { id?: string; from?: { name: Name; params?: any
     if (airing && b) kids.push(h('div', { class: 'gtint', style: { width: Math.max(0, Math.min(b.w, Math.round((now - Math.max(pr!.start, winStart)) / 60000 * TL.PPM))) + 'px' } }))
     kids.push(h('div', { class: 'gt' }, (b && b.cutLeft ? '‹ ' : '') + (pr ? pr.title : 'No schedule available')))
     if (pr && w > 170) kids.push(h('div', { class: 'gs' }, fmtTime(pr.start) + ' – ' + fmtTime(pr.end)))
-    const el = h('div', { class: 'gblk' + (airing ? ' air' : '') + (past ? ' past' : ''), f: true, style: { left: (b ? b.x : 0) + 'px', width: w + 'px' }, onclick: () => { if (airing || !pr) play(row.ch); else showSel(row.ch, pr) } }, kids)
+    const el = h('div', { class: 'gblk' + (airing ? ' air' : '') + (past ? ' past' : '') + (past && pr && !pr.catchup ? ' no-catchup' : ''), f: true, style: { left: (b ? b.x : 0) + 'px', width: w + 'px' },
+      onclick: () => { if (airing || !pr) play(row.ch); else if (pr.catchup) playCatchup(row.ch, pr); else toast('Catch-up isn’t available for this programme') } }, kids)
     el.addEventListener('vfocus', () => { clearTimeout(selTimer); selTimer = window.setTimeout(() => showSel(row.ch, pr), 120) })
     info.set(el, { row, i })
     return { el, p: pr, b }
