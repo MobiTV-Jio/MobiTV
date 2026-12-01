@@ -267,6 +267,23 @@ object Api {
         android.util.Log.d("Vistaar", "beginsession -> $code")
     }
 
+    /**
+     * Jio's legacy "/Fallback/" HLS path is dead (404) for Star-network/Disney channels, even though geturl still
+     * returns it as `result` -- those channels now only play through the DASH/Widevine `mpd` object. Other channels'
+     * `result` is a real, working HLS stream, so only the Fallback path gets this override.
+     */
+    internal fun parsePlay(j: JSONObject): Play {
+        val mpd = j.optJSONObject("mpd")
+        val hls = j.optString("result")
+        val url = if (hls.isNotEmpty() && hls.substringBefore('?').contains("/Fallback/")) mpd?.optString("result").orEmpty().ifEmpty { hls }
+            else hls.ifEmpty { mpd?.optString("result") ?: "" }
+        if (url.isEmpty()) throw ApiException("No stream URL (code ${j.optInt("code")}: ${j.optString("message")})")
+        val dash = url.substringBefore('?').endsWith(".mpd")
+        val license = mpd?.optString("key").orEmpty()
+        if (dash && license.isEmpty()) throw ApiException("DASH stream without licence URL")
+        return Play(url, dash, license)
+    }
+
     /** POSTs [form] to geturl, retrying once on a 419 (stale token), and parses the Play result shared by every stream_type. */
     private fun geturl(ch: Channel, form: okhttp3.RequestBody): Play {
         fun go(): Pair<Int, String> {
@@ -279,14 +296,7 @@ object Api {
         if (code == 419 && refreshAuth(stale)) { val r = go(); code = r.first; text = r.second }
         android.util.Log.d("Vistaar", "geturl ch=${ch.id} -> $code") // never log the body: it carries the stream token
         if (code !in 200..299) throw ApiException("Playback HTTP $code: ${text.take(120)}")
-        val j = JSONObject(text)
-        val mpd = j.optJSONObject("mpd")
-        val url = j.optString("result").ifEmpty { mpd?.optString("result") ?: "" }
-        if (url.isEmpty()) throw ApiException("No stream URL (code ${j.optInt("code")}: ${j.optString("message")})")
-        val dash = url.substringBefore('?').endsWith(".mpd")
-        val license = mpd?.optString("key").orEmpty()
-        if (dash && license.isEmpty()) throw ApiException("DASH stream without licence URL")
-        return Play(url, dash, license)
+        return parsePlay(JSONObject(text))
     }
 
     fun streamUrl(ch: Channel, p: Program?): Play {

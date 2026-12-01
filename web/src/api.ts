@@ -204,6 +204,22 @@ export async function beginSession(): Promise<void> {
   if (code === 419 && (await refreshAuth(stale))) code = await go()
 }
 
+/**
+ * Jio's legacy "/Fallback/" HLS path is dead (404) for Star-network/Disney channels, even though geturl still
+ * returns it as `result` -- those channels now only play through the DASH/Widevine `mpd` object. Other channels'
+ * `result` is a real, working HLS stream, so only the Fallback path gets this override.
+ */
+export function parsePlay(j: any): Play {
+  const mpd = j.mpd
+  const hls: string = j.result || ''
+  const url: string = hls && hls.split('?')[0].indexOf('/Fallback/') >= 0 ? (mpd && mpd.result) || hls : hls || (mpd && mpd.result) || ''
+  if (!url) throw new ApiError(`No stream URL (code ${j.code}: ${j.message})`)
+  const dash = url.split('?')[0].endsWith('.mpd')
+  const license: string = (mpd && mpd.key) || ''
+  if (dash && !license) throw new ApiError('DASH stream without licence URL')
+  return { url, dash, license }
+}
+
 /** POSTs [body] to geturl, retrying once on a 419 (stale token), and parses the Play result shared by every stream_type. */
 async function geturl(ch: Channel, body: string): Promise<Play> {
   const go = () => call(PLAYBACK + 'v1.1/geturl?langId=6', { method: 'POST', headers: { ...sdkHeaders(ch.id), 'Content-Type': 'application/x-www-form-urlencoded' }, body })
@@ -211,14 +227,7 @@ async function geturl(ch: Channel, body: string): Promise<Play> {
   let r = await go()
   if (r.code === 419 && (await refreshAuth(stale))) r = await go()
   if (r.code < 200 || r.code > 299) throw new ApiError(`Playback HTTP ${r.code}: ${r.text.slice(0, 120)}`)
-  const j = JSON.parse(r.text)
-  const mpd = j.mpd
-  const url: string = j.result || (mpd && mpd.result) || ''
-  if (!url) throw new ApiError(`No stream URL (code ${j.code}: ${j.message})`)
-  const dash = url.split('?')[0].endsWith('.mpd')
-  const license: string = (mpd && mpd.key) || ''
-  if (dash && !license) throw new ApiError('DASH stream without licence URL')
-  return { url, dash, license }
+  return parsePlay(JSON.parse(r.text))
 }
 
 export async function streamUrl(ch: Channel, p: Program | null): Promise<Play> {
