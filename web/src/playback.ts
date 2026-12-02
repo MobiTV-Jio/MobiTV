@@ -3,6 +3,7 @@ import type * as DashJs from 'dashjs'
 import * as Api from './api'
 import { Epg } from './catalog'
 import { Platform } from './platform'
+import { remoteLog, safeDetail } from './remotelog'
 import { Store } from './store'
 import { LANG_CODES, type Channel, type Play, type Program } from './types'
 
@@ -159,11 +160,25 @@ export class Engine {
       for (const t of ['MPD', 'MediaSegment', 'InitializationSegment']) {
         try { player.setXHRWithCredentialsForType(t, true) } catch { /* older dash.js: ignore */ }
       }
-      player.on('error', (e: any) => { if (g === this.gen && this.onError) this.onError('dash ' + (e && e.error && (e.error.code || e.error)) + (e && e.error && e.error.message ? ' ' + e.error.message : '')) })
+      // diagnostic build: trace Widevine session lifecycle to Supabase while chasing the "plays a few seconds then
+      // DRM error, restart helps briefly" report -- likely CDM session exhaustion on key rotation
+      const chId = ch.id
+      const DE = (dashjs.MediaPlayer as any).events
+      const trace = (name: string) => (e: any) => remoteLog(chId, name, safeDetail(e))
+      for (const name of ['KEY_SESSION_CREATED', 'KEY_SESSION_CLOSED', 'KEY_STATUSES_CHANGED', 'KEY_ERROR', 'LICENSE_REQUEST_COMPLETE']) {
+        if (DE && DE[name]) player.on(DE[name], trace(name.toLowerCase()))
+      }
+      v.addEventListener('playing', () => { if (g === this.gen) remoteLog(chId, 'playing', '') }, { once: true })
+      remoteLog(chId, 'dash_start', r.play.url.split('?')[0])
+      player.on('error', (e: any) => {
+        remoteLog(chId, 'error', safeDetail(e) + ' ' + (e && e.error && e.error.message))
+        if (g === this.gen && this.onError) this.onError('dash ' + (e && e.error && (e.error.code || e.error)) + (e && e.error && e.error.message ? ' ' + e.error.message : ''))
+      })
       player.initialize(v, r.play.url, true)
     } catch (e) {
       // dash.js assumes browser APIs an older TV webview may not have; a throw here would otherwise be an unhandled
       // rejection that never reaches onError, leaving the UI stuck on "Loading..." with no way out
+      remoteLog(ch.id, 'dash_setup_failed', String((e as Error) && (e as Error).message || e))
       if (g === this.gen && this.onError) this.onError('dash setup failed: ' + String((e as Error) && (e as Error).message || e))
     }
   }
