@@ -71,10 +71,14 @@ export class Engine {
   onTracks: (() => void) | null = null
   private audioApplied = ''
   private watchdog: ReturnType<typeof setTimeout> | null = null
+  private stopping = false
 
   constructor(public video: HTMLVideoElement, private preview = false) {
     video.addEventListener('playing', () => { this.clearWatchdog(); if (this.onFirstFrame) this.onFirstFrame() })
-    video.addEventListener('error', () => { if (this.ch && this.ch.url && this.onError) this.onError('media error ' + (video.error ? video.error.code : '')) })
+    // used to only forward this for free (direct-<video>-src) channels, on the assumption hls.js/dash.js always
+    // report their own failures -- but a CDM-level DRM failure (e.g. an HDCP/output-restricted key status) can set
+    // video.error without either library's own error event ever firing, silently freezing playback with no retry
+    video.addEventListener('error', () => { if (!this.stopping && this.ch && this.onError) this.onError('media error ' + (video.error ? video.error.code : '')) })
   }
 
   private clearWatchdog() { if (this.watchdog) { clearTimeout(this.watchdog); this.watchdog = null } }
@@ -188,8 +192,10 @@ export class Engine {
     this.clearWatchdog()
     if (this.hls) { try { this.hls.destroy() } catch { /* ignore */ } this.hls = null }
     if (this.dash) { try { this.dash.destroy() } catch { /* ignore */ } this.dash = null }
+    this.stopping = true
     const v = this.video
     v.pause(); v.removeAttribute('src'); try { v.load() } catch { /* ignore */ }
+    this.stopping = false
   }
 
   // ---- quality
