@@ -69,15 +69,18 @@ export function playerScreen(p: Params): Screen {
 
   engine.onFirstFrame = () => { loading.textContent = ''; Catalog.clearBad(channels[index].id); retries = 0 }
   engine.onTracks = () => labels()
+  // some channels' CDN edge goes briefly unreachable (manifest fetch just hangs, caught by the engine's own watchdog)
+  // and needs a few reloads to ride out, not just one or two -- seen live needing 3 on the Sony bouquet
+  const MAX_RETRIES = 4
   engine.onError = (msg) => {
     if (replay) { // a catch-up stream that "resolved" OK but won't actually play: retry it, then give up on catch-up, not on live
       const pr = replay
-      if (retries++ < 2) { setMeta('Reconnecting…'); reveal(true); tuneReplay(pr) }
+      if (retries++ < MAX_RETRIES) { setMeta('Reconnecting…'); reveal(true); tuneReplay(pr) }
       else showError('Catch-up unavailable', pr.title + " can't be played back right now. Try watching live instead.")
       return
     }
     ready.delete(channels[index].id)
-    if (retries++ < 2) { setMeta('Reconnecting…'); reveal(true); tune(index) }
+    if (retries++ < MAX_RETRIES) { setMeta('Reconnecting…'); reveal(true); tune(index) }
     else { Catalog.markBad(channels[index].id); showError('Playback error', 'The stream stopped (' + String(msg).slice(0, 60) + '). Check your connection and try again.') }
   }
 
