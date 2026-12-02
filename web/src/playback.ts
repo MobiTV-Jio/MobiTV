@@ -89,8 +89,10 @@ export class Engine {
     const v = this.video
     v.muted = this.preview
     // some failures (a DRM/network stall on an older TV webview, say) never fire an error event at all, which would
-    // otherwise leave the "Loading..." UI stuck forever with no way out
-    this.watchdog = setTimeout(() => { if (g === this.gen && this.onError) this.onError('Timed out waiting for playback to start') }, 20_000)
+    // otherwise leave the "Loading..." UI stuck forever with no way out. DASH gets a longer leash: dash.js retries a
+    // failed manifest/segment fetch internally (see loadDash's retryAttempts) before ever telling us it gave up, and
+    // cutting that off early with a full reload just repeats the same fetch against the same possibly-bad CDN edge
+    this.watchdog = setTimeout(() => { if (g === this.gen && this.onError) this.onError('Timed out waiting for playback to start') }, r.play.dash ? 45_000 : 20_000)
     if (ch.url) { // third-party stream: the TV's own player (no CORS needed, no Jio tokens ever sent)
       v.src = r.play.url; v.play().catch(() => {}); return
     }
@@ -164,6 +166,10 @@ export class Engine {
       for (const t of ['MPD', 'MediaSegment', 'InitializationSegment']) {
         try { player.setXHRWithCredentialsForType(t, true) } catch { /* older dash.js: ignore */ }
       }
+      // some CDN edges (seen on the Sony bouquet) fail the manifest fetch outright a couple of times in a row before
+      // succeeding; dash.js's own retry (default 3 attempts) is the cheapest recovery -- it reuses this same player
+      // instance instead of our own reload tearing it down and starting over
+      try { player.updateSettings({ streaming: { retryAttempts: { MPD: 6, MediaSegment: 6, InitializationSegment: 6 } } }) } catch { /* older dash.js: ignore */ }
       // diagnostic build: trace Widevine session lifecycle to Supabase while chasing the "plays a few seconds then
       // DRM error, restart helps briefly" report -- likely CDM session exhaustion on key rotation
       const chId = ch.id
