@@ -69,17 +69,23 @@ export class Engine {
   onError: ((msg: string) => void) | null = null
   onTracks: (() => void) | null = null
   private audioApplied = ''
+  private watchdog: ReturnType<typeof setTimeout> | null = null
 
   constructor(public video: HTMLVideoElement, private preview = false) {
-    video.addEventListener('playing', () => { if (this.onFirstFrame) this.onFirstFrame() })
+    video.addEventListener('playing', () => { this.clearWatchdog(); if (this.onFirstFrame) this.onFirstFrame() })
     video.addEventListener('error', () => { if (this.ch && this.ch.url && this.onError) this.onError('media error ' + (video.error ? video.error.code : '')) })
   }
+
+  private clearWatchdog() { if (this.watchdog) { clearTimeout(this.watchdog); this.watchdog = null } }
 
   load(ch: Channel, r: Resolved) {
     this.stop(); this.ch = ch; this.audioApplied = ''
     const g = this.gen
     const v = this.video
     v.muted = this.preview
+    // some failures (a DRM/network stall on an older TV webview, say) never fire an error event at all, which would
+    // otherwise leave the "Loading..." UI stuck forever with no way out
+    this.watchdog = setTimeout(() => { if (g === this.gen && this.onError) this.onError('Timed out waiting for playback to start') }, 20_000)
     if (ch.url) { // third-party stream: the TV's own player (no CORS needed, no Jio tokens ever sent)
       v.src = r.play.url; v.play().catch(() => {}); return
     }
@@ -140,24 +146,31 @@ export class Engine {
    * sent, not the auth headers themselves.
    */
   private async loadDash(ch: Channel, r: Resolved, g: number) {
-    const v = this.video
-    const headers = Api.authHeaders(ch.id, r.cur ? r.cur.srno : 0)
-    const dashjs = await import('dashjs') // heavy and DOM-dependent: only pulled in for channels that actually need it
-    if (g !== this.gen) return // the user moved on before this loaded
-    const player = dashjs.MediaPlayer().create()
-    this.dash = player
-    if (r.play.license) {
-      player.setProtectionData({ 'com.widevine.alpha': { serverURL: r.play.license, httpRequestHeaders: headers } })
+    try {
+      const v = this.video
+      const headers = Api.authHeaders(ch.id, r.cur ? r.cur.srno : 0)
+      const dashjs = await import('dashjs') // heavy and DOM-dependent: only pulled in for channels that actually need it
+      if (g !== this.gen) return // the user moved on before this loaded
+      const player = dashjs.MediaPlayer().create()
+      this.dash = player
+      if (r.play.license) {
+        player.setProtectionData({ 'com.widevine.alpha': { serverURL: r.play.license, httpRequestHeaders: headers } })
+      }
+      for (const t of ['MPD', 'MediaSegment', 'InitializationSegment']) {
+        try { player.setXHRWithCredentialsForType(t, true) } catch { /* older dash.js: ignore */ }
+      }
+      player.on('error', (e: any) => { if (g === this.gen && this.onError) this.onError('dash ' + (e && e.error && (e.error.code || e.error)) + (e && e.error && e.error.message ? ' ' + e.error.message : '')) })
+      player.initialize(v, r.play.url, true)
+    } catch (e) {
+      // dash.js assumes browser APIs an older TV webview may not have; a throw here would otherwise be an unhandled
+      // rejection that never reaches onError, leaving the UI stuck on "Loading..." with no way out
+      if (g === this.gen && this.onError) this.onError('dash setup failed: ' + String((e as Error) && (e as Error).message || e))
     }
-    for (const t of ['MPD', 'MediaSegment', 'InitializationSegment']) {
-      try { player.setXHRWithCredentialsForType(t, true) } catch { /* older dash.js: ignore */ }
-    }
-    player.on('error', (e: any) => { if (g === this.gen && this.onError) this.onError('dash ' + (e && e.error && (e.error.code || e.error)) + (e && e.error && e.error.message ? ' ' + e.error.message : '')) })
-    player.initialize(v, r.play.url, true)
   }
 
   stop() {
     this.gen++
+    this.clearWatchdog()
     if (this.hls) { try { this.hls.destroy() } catch { /* ignore */ } this.hls = null }
     if (this.dash) { try { this.dash.destroy() } catch { /* ignore */ } this.dash = null }
     const v = this.video
