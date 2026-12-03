@@ -205,14 +205,17 @@ export async function beginSession(): Promise<void> {
 }
 
 /**
- * Jio's legacy "/Fallback/" HLS path is dead (404) for Star-network/Disney channels, even though geturl still
- * returns it as `result` -- those channels now only play through the DASH/Widevine `mpd` object. Other channels'
- * `result` is a real, working HLS stream, so only the Fallback path gets this override.
+ * Jio's legacy HLS `result` is dead for some channels even though geturl still returns it, and they only play
+ * through the DASH/Widevine `mpd` object instead: Star-network/Disney and Sony SAB HD mark this with a
+ * "/Fallback/" path segment, but Sony SAB (confirmed live on Android: a 404 on `Sony_SAB.m3u8`) gives no such
+ * marker -- it's simply on Jio's old pre-"/bpk-tv/" CDN layout, which looks to be retired wholesale. Treat both as dead.
  */
 export function parsePlay(j: any): Play {
   const mpd = j.mpd
   const hls: string = j.result || ''
-  const url: string = hls && hls.split('?')[0].indexOf('/Fallback/') >= 0 ? (mpd && mpd.result) || hls : hls || (mpd && mpd.result) || ''
+  const hlsPath = hls.split('?')[0]
+  const hlsLooksDead = !!hls && !hlsPath.endsWith('.mpd') && (hlsPath.indexOf('/Fallback/') >= 0 || hlsPath.indexOf('/bpk-tv/') < 0)
+  const url: string = hlsLooksDead ? (mpd && mpd.result) || hls : hls || (mpd && mpd.result) || ''
   if (!url) throw new ApiError(`No stream URL (code ${j.code}: ${j.message})`)
   const dash = url.split('?')[0].endsWith('.mpd')
   const license: string = (mpd && mpd.key) || ''
