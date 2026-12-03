@@ -268,14 +268,17 @@ object Api {
     }
 
     /**
-     * Jio's legacy "/Fallback/" HLS path is dead (404) for Star-network/Disney channels, even though geturl still
-     * returns it as `result` -- those channels now only play through the DASH/Widevine `mpd` object. Other channels'
-     * `result` is a real, working HLS stream, so only the Fallback path gets this override.
+     * Jio's legacy HLS `result` is dead for some channels even though geturl still returns it, and they only play
+     * through the DASH/Widevine `mpd` object instead: Star-network/Disney and Sony SAB HD mark this with a
+     * "/Fallback/" path segment, but Sony SAB (confirmed live: a 404 on `Sony_SAB.m3u8`) gives no such marker --
+     * it's simply on Jio's old pre-"/bpk-tv/" CDN layout, which looks to be retired wholesale. Treat both as dead.
      */
     internal fun parsePlay(j: JSONObject): Play {
         val mpd = j.optJSONObject("mpd")
         val hls = j.optString("result")
-        val url = if (hls.isNotEmpty() && hls.substringBefore('?').contains("/Fallback/")) mpd?.optString("result").orEmpty().ifEmpty { hls }
+        val hlsPath = hls.substringBefore('?')
+        val hlsLooksDead = hls.isNotEmpty() && !hlsPath.endsWith(".mpd") && (hlsPath.contains("/Fallback/") || !hlsPath.contains("/bpk-tv/"))
+        val url = if (hlsLooksDead) mpd?.optString("result").orEmpty().ifEmpty { hls }
             else hls.ifEmpty { mpd?.optString("result") ?: "" }
         if (url.isEmpty()) throw ApiException("No stream URL (code ${j.optInt("code")}: ${j.optString("message")})")
         val dash = url.substringBefore('?').endsWith(".mpd")
