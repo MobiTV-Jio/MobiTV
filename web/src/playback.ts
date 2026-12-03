@@ -89,15 +89,15 @@ export class Engine {
     const g = this.gen
     const v = this.video
     v.muted = this.preview
-    // some failures (a DRM/network stall on an older TV webview, say) never fire an error event at all -- confirmed
-    // live on the Sony bouquet: dash.js's own manifestRequestTimeout never fires on this TV's webview, so dash.js
-    // never reports an error and this watchdog is the ONLY thing that ever recovers. A longer leash here just means
-    // a longer stall, since there's nothing on dash.js's side to wait for.
+    // Logs showed zero 'xhr_forced_abort' (web/src/xhrtimeout.ts) next to every watchdog_fired on the Sony bouquet --
+    // the browser's own XHR timeout fires fine. The real cause: dash.js retries a failed MPD fetch 3 times by
+    // default (10s timeout + a short gap each = ~31s worst case), but this watchdog was cutting that off at 20s on
+    // every single attempt, tearing the player down before dash.js's own retry ever got to finish or succeed.
     this.watchdog = setTimeout(() => {
       if (g !== this.gen || !this.onError) return
       remoteLog(ch.id, 'watchdog_fired', r.play.dash ? 'dash' : 'other')
       this.onError('Timed out waiting for playback to start')
-    }, 20_000)
+    }, r.play.dash ? 40_000 : 20_000)
     if (ch.url) { // third-party stream: the TV's own player (no CORS needed, no Jio tokens ever sent)
       v.src = r.play.url; v.play().catch(() => {}); return
     }
