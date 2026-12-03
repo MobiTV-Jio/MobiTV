@@ -5,6 +5,7 @@ import { Epg } from './catalog'
 import { Platform } from './platform'
 import { remoteLog, safeDetail } from './remotelog'
 import { Store } from './store'
+import { patchXhrTimeoutEnforcement } from './xhrtimeout'
 import { LANG_CODES, type Channel, type Play, type Program } from './types'
 
 /** Stream lookup and playback (port of Streams.kt + the player/preview wiring). Jio HLS goes through hls.js; free streams use the TV's own player. */
@@ -158,6 +159,7 @@ export class Engine {
    */
   private async loadDash(ch: Channel, r: Resolved, g: number) {
     try {
+      patchXhrTimeoutEnforcement((url) => remoteLog(ch.id, 'xhr_forced_abort', url.split('?')[0]))
       const v = this.video
       const headers = Api.authHeaders(ch.id, r.cur ? r.cur.srno : 0)
       const dashjs = await import('dashjs') // heavy and DOM-dependent: only pulled in for channels that actually need it
