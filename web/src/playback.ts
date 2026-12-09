@@ -288,6 +288,12 @@ export class Engine {
       remoteLog(chId, 'dash_start', r.play.url.split('?')[0])
       watchManifestXhr(chId, r.play.url)
       player.on('error', (e: any) => {
+        // Confirmed live: leaving serverURL unset so our own KEY_MESSAGE relay owns licensing (see above) still
+        // makes dash.js's own internal auto-fetch attempt run and fail with error 111 (no license server URL) --
+        // and unlike LICENSE_REQUEST_COMPLETE's error path, this one *does* reach the generic error channel, even
+        // though playback is actually fine (the real licence came back through the relay). Expected and harmless
+        // only when we deliberately did that; on any other codec/platform a 111 is still a real DRM setup error.
+        if (relayLicenseViaWebOS && e && e.error && e.error.code === 111) return
         remoteLog(chId, 'error', safeDetail(e) + ' ' + (e && e.error && e.error.message))
         if (g === this.gen && this.onError) this.onError('dash ' + (e && e.error && (e.error.code || e.error)) + (e && e.error && e.error.message ? ' ' + e.error.message : ''))
       })
