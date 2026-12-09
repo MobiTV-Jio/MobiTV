@@ -61,24 +61,28 @@ export function fetchKeyViaXhr(url: string, headers: Record<string, string>): Pr
 
 /**
  * One-off diagnostic for the "every DASH channel's manifest is not available" report: dash.js's own error only
- * says "<url> is not available", with no HTTP status. A first round using fetch() found "Failed to fetch" on
- * both a plain and a credentialed request -- but fetch() to this CDN is already known broken on real Tizen
- * hardware regardless of credentials (see fetchKeyViaXhr above), so that result says nothing about dash.js's
- * own request, which goes through XMLHttpRequest with withCredentials set (setXHRWithCredentialsForType('MPD',
- * ...) below) -- a real CORS-credentials mismatch fails that one specifically while a plain XHR still succeeds.
+ * says "<url> is not available", with no HTTP status. Two earlier rounds fired a second, parallel request at the
+ * same signed manifest URL to read its status directly -- but Jio's __hdnea__ tokens look short-lived and
+ * possibly single-use, so a second request racing dash.js's own real one for the same URL risks consuming or
+ * disturbing it, which may be why the symptom changed from an instant explicit error to a silent watchdog-only
+ * hang once the probe started actually reaching the CDN. This instead only watches: it patches XMLHttpRequest
+ * once to tag the one real request matching the manifest's path (ignoring the token, which changes every retry)
+ * and logs its status when it finishes, without ever sending a request of its own.
  */
-function probeManifest(chId: string, url: string) {
-  const probe = (withCreds: boolean) => {
-    const xhr = new XMLHttpRequest()
-    xhr.open('GET', url, true)
-    xhr.withCredentials = withCreds
-    const tag = withCreds ? 'xhr_cred' : 'xhr_plain'
-    xhr.onload = () => remoteLog(chId, 'manifest_probe', tag + ' status=' + xhr.status)
-    xhr.onerror = () => remoteLog(chId, 'manifest_probe', tag + ' xhr_error status=' + xhr.status)
-    xhr.send()
+let manifestWatch: { chId: string; path: string } | null = null
+let manifestWatchPatched = false
+function watchManifestXhr(chId: string, url: string) {
+  manifestWatch = { chId, path: url.split('?')[0] }
+  if (manifestWatchPatched || typeof XMLHttpRequest === 'undefined') return
+  manifestWatchPatched = true
+  const open = XMLHttpRequest.prototype.open
+  XMLHttpRequest.prototype.open = function (this: XMLHttpRequest, method: string, url: string, ...rest: unknown[]) {
+    const watch = manifestWatch
+    if (watch && String(url).split('?')[0] === watch.path) {
+      this.addEventListener('loadend', () => remoteLog(watch.chId, 'manifest_xhr_status', 'status=' + this.status))
+    }
+    return open.apply(this, [method, url, ...rest] as any)
   }
-  probe(false)
-  probe(true)
 }
 
 export interface Level { index: number; height: number; bitrate: number }
@@ -204,7 +208,7 @@ export class Engine {
       }
       v.addEventListener('playing', () => { if (g === this.gen) remoteLog(chId, 'playing', '') }, { once: true })
       remoteLog(chId, 'dash_start', r.play.url.split('?')[0])
-      probeManifest(chId, r.play.url)
+      watchManifestXhr(chId, r.play.url)
       player.on('error', (e: any) => {
         remoteLog(chId, 'error', safeDetail(e) + ' ' + (e && e.error && e.error.message))
         if (g === this.gen && this.onError) this.onError('dash ' + (e && e.error && (e.error.code || e.error)) + (e && e.error && e.error.message ? ' ' + e.error.message : ''))
