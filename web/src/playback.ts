@@ -242,15 +242,19 @@ export class Engine {
       // via its own XHR (see _doLicenseRequest). So on webOS we leave protectionData's serverURL unset (dash.js's
       // internal auto-fetch then silently no-ops, see _issueLicenseRequest's NO_LICENSE_SERVER_URL path) and instead
       // take the raw CDM challenge off the public KEY_MESSAGE event, relay it through the webOS service (service.js,
-      // Node's own https client, no Origin header), and feed the response back in ourselves.
+      // Node's own https client, no Origin header), and feed the response straight into the raw EME session
+      // ourselves. Confirmed live: ProtectionController's own public API has no updateKeySession (that only exists
+      // on the internal protectionModel dash.js keeps private) -- but sessionToken.session on the event IS the real
+      // W3C MediaKeySession (see ProtectionModel_01b's createSessionToken), so session.update() is the documented,
+      // supported way to complete an EME flow dash.js itself didn't finish.
       if (relayLicenseViaWebOS) {
         player.on(PE.KEY_MESSAGE, (e: any) => {
           const sessionToken = e && e.data && e.data.sessionToken
           const message = e && e.data && e.data.message
-          if (!sessionToken || !message || !(message as ArrayBuffer).byteLength) return
+          if (!sessionToken || !sessionToken.session || !message || !(message as ArrayBuffer).byteLength) return
           Platform.luna('postBytes', { url: r.play.license, headers: licenseHeaders(headers), base64: bufToB64(message) }).then((res) => {
             if (!res.returnValue || res.status < 200 || res.status > 299 || !res.base64) throw new Error('licence HTTP ' + (res.status || res.errorText))
-            ;(player.getProtectionController() as any).updateKeySession(sessionToken, b64ToBuf(res.base64))
+            return sessionToken.session.update(b64ToBuf(res.base64))
           }).catch((e2) => {
             remoteLog(chId, 'error', 'DRM: licence relay failed -- ' + String((e2 as Error) && (e2 as Error).message || e2))
             if (g === this.gen && this.onError) this.onError('dash licence relay failed: ' + String((e2 as Error) && (e2 as Error).message || e2))
