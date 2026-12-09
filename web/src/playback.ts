@@ -12,6 +12,20 @@ import { LANG_CODES, type Channel, type Play, type Program } from './types'
 
 export interface Resolved { cur: Program | null; nxt: Program | null; play: Play; at: number }
 
+/**
+ * Confirmed live (Brave devtools + a direct OPTIONS replay): the Widevine licence endpoint's CORS preflight
+ * allows only a specific header list, which doesn't include subscriberId, userId, osVersion or crmid -- sending
+ * them anyway makes the browser block the whole licence request as a CORS error before it's ever sent, which is
+ * what was actually breaking every DASH channel ("DRM: licenser error ... XHR error, status is 0"), not the
+ * manifest fetch. ExoPlayer has no browser CORS model, so Android (Streams.kt) sends the full header set fine.
+ */
+export function licenseHeaders(headers: Record<string, string>): Record<string, string> {
+  const drop = new Set(['subscriberId', 'userId', 'osVersion', 'crmid'])
+  const out: Record<string, string> = {}
+  for (const k of Object.keys(headers)) if (!drop.has(k)) out[k] = headers[k]
+  return out
+}
+
 /** Looks up the guide and stream URL for [ch]. Free channels play their own URL. */
 export async function resolve(ch: Channel): Promise<Resolved> {
   if (ch.url) return { cur: null, nxt: null, play: { url: ch.url, dash: ch.url.split('?')[0].slice(-4) === '.mpd', license: '' }, at: Date.now() }
@@ -207,7 +221,7 @@ export class Engine {
       const player = dashjs.MediaPlayer().create()
       this.dash = player
       if (r.play.license) {
-        player.setProtectionData({ 'com.widevine.alpha': { serverURL: r.play.license, httpRequestHeaders: headers } })
+        player.setProtectionData({ 'com.widevine.alpha': { serverURL: r.play.license, httpRequestHeaders: licenseHeaders(headers) } })
       }
       for (const t of ['MPD', 'MediaSegment', 'InitializationSegment']) {
         try { player.setXHRWithCredentialsForType(t, true) } catch { /* older dash.js: ignore */ }
