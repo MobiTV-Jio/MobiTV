@@ -60,6 +60,20 @@ export function fetchKeyViaXhr(url: string, headers: Record<string, string>): Pr
 }
 
 /**
+ * Live diagnostic logs showed the manifest itself loading fine (HTTP 200, confirmed via watchManifestXhr below)
+ * while the player still silently hangs until the watchdog gives up -- no DRM session ever starts, no error ever
+ * fires. dash.js auto-enables "low latency" mode per representation whenever the manifest's own
+ * availabilityTimeComplete attribute is "false" (common for live DASH), and in that mode it loads media segments
+ * with window.fetch() instead of XMLHttpRequest. fetch() to this CDN is already known to get silently refused on
+ * real Tizen hardware (see fetchKeyViaXhr above) -- which never surfaces as a dash.js error, just an indefinite
+ * hang exactly like the one reported. Rewriting the attribute in the manifest response, before dash.js parses
+ * it, keeps every segment request on the XHR loader instead.
+ */
+export function disableLowLatencySignal(manifestXml: string): string {
+  return manifestXml.replace(/(availabilityTimeComplete\s*=\s*)"false"/gi, '$1"true"')
+}
+
+/**
  * One-off diagnostic for the "every DASH channel's manifest is not available" report: dash.js's own error only
  * says "<url> is not available", with no HTTP status. Two earlier rounds fired a second, parallel request at the
  * same signed manifest URL to read its status directly -- but Jio's __hdnea__ tokens look short-lived and
@@ -198,6 +212,12 @@ export class Engine {
       for (const t of ['MPD', 'MediaSegment', 'InitializationSegment']) {
         try { player.setXHRWithCredentialsForType(t, true) } catch { /* older dash.js: ignore */ }
       }
+      try {
+        player.addResponseInterceptor((resp: any) => {
+          if (typeof resp.data === 'string' && resp.data.indexOf('availabilityTimeComplete') >= 0) resp.data = disableLowLatencySignal(resp.data)
+          return resp
+        })
+      } catch { /* older dash.js: ignore */ }
       // diagnostic build: trace Widevine session lifecycle to Supabase while chasing the "plays a few seconds then
       // DRM error, restart helps briefly" report -- likely CDM session exhaustion on key rotation
       const chId = ch.id
