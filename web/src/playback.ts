@@ -59,6 +59,24 @@ export function fetchKeyViaXhr(url: string, headers: Record<string, string>): Pr
   })
 }
 
+/**
+ * One-off diagnostic for the "every DASH channel's manifest is not available" report: dash.js's own error only
+ * says "<url> is not available", with no HTTP status -- which can't tell a real CDN rejection from the browser
+ * silently blocking a withCredentials cross-origin request (CORS requires the server to echo back the caller's
+ * exact origin plus Access-Control-Allow-Credentials for a credentialed request to succeed at all; see
+ * setXHRWithCredentialsForType('MPD', ...) below). Probing the same URL once with and once without credentials,
+ * alongside dash.js's own real request, tells them apart: a real CDN rejection fails (or succeeds) the same way
+ * both times; a CORS-credentials mismatch only fails the credentialed one.
+ */
+function probeManifest(chId: string, url: string) {
+  const probe = (withCreds: boolean) =>
+    fetch(url, { credentials: withCreds ? 'include' : 'omit', cache: 'no-store' })
+      .then((res) => remoteLog(chId, 'manifest_probe', (withCreds ? 'cred' : 'plain') + ' status=' + res.status))
+      .catch((e) => remoteLog(chId, 'manifest_probe', (withCreds ? 'cred' : 'plain') + ' threw=' + String(e && e.message)))
+  probe(false)
+  probe(true)
+}
+
 export interface Level { index: number; height: number; bitrate: number }
 export interface AudioOpt { index: number; name: string; key: string; selected: boolean }
 
@@ -182,6 +200,7 @@ export class Engine {
       }
       v.addEventListener('playing', () => { if (g === this.gen) remoteLog(chId, 'playing', '') }, { once: true })
       remoteLog(chId, 'dash_start', r.play.url.split('?')[0])
+      probeManifest(chId, r.play.url)
       player.on('error', (e: any) => {
         remoteLog(chId, 'error', safeDetail(e) + ' ' + (e && e.error && e.error.message))
         if (g === this.gen && this.onError) this.onError('dash ' + (e && e.error && (e.error.code || e.error)) + (e && e.error && e.error.message ? ' ' + e.error.message : ''))
