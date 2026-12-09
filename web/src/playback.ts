@@ -229,8 +229,11 @@ export class Engine {
       if (g !== this.gen) return // the user moved on before this loaded
       const player = dashjs.MediaPlayer().create()
       this.dash = player
-      const DE = (dashjs.MediaPlayer as any).events
-      const relayLicenseViaWebOS = r.play.license && Platform.hasService
+      // Protection events (KEY_MESSAGE, KEY_SESSION_CREATED, ...) live on the separate Protection factory's own
+      // events, not on MediaPlayer's -- confirmed live: player.on((dashjs.MediaPlayer as any).events.KEY_MESSAGE, ...)
+      // threw "event type cannot be null or undefined" since that key is simply absent there.
+      const PE = (dashjs as any).Protection && (dashjs as any).Protection.events
+      const relayLicenseViaWebOS = r.play.license && Platform.hasService && !!(PE && PE.KEY_MESSAGE)
       if (r.play.license && !relayLicenseViaWebOS) {
         player.setProtectionData({ 'com.widevine.alpha': { serverURL: r.play.license, httpRequestHeaders: licenseHeaders(headers) } })
       }
@@ -241,7 +244,7 @@ export class Engine {
       // take the raw CDM challenge off the public KEY_MESSAGE event, relay it through the webOS service (service.js,
       // Node's own https client, no Origin header), and feed the response back in ourselves.
       if (relayLicenseViaWebOS) {
-        player.on(DE.KEY_MESSAGE, (e: any) => {
+        player.on(PE.KEY_MESSAGE, (e: any) => {
           const sessionToken = e && e.data && e.data.sessionToken
           const message = e && e.data && e.data.message
           if (!sessionToken || !message || !(message as ArrayBuffer).byteLength) return
@@ -275,7 +278,7 @@ export class Engine {
       // DRM error, restart helps briefly" report -- likely CDM session exhaustion on key rotation
       const trace = (name: string) => (e: any) => remoteLog(chId, name, safeDetail(e))
       for (const name of ['KEY_SESSION_CREATED', 'KEY_SESSION_CLOSED', 'KEY_STATUSES_CHANGED', 'KEY_ERROR', 'LICENSE_REQUEST_COMPLETE']) {
-        if (DE && DE[name]) player.on(DE[name], trace(name.toLowerCase()))
+        if (PE && PE[name]) player.on(PE[name], trace(name.toLowerCase()))
       }
       v.addEventListener('playing', () => { if (g === this.gen) remoteLog(chId, 'playing', '') }, { once: true })
       remoteLog(chId, 'dash_start', r.play.url.split('?')[0])
