@@ -61,18 +61,22 @@ export function fetchKeyViaXhr(url: string, headers: Record<string, string>): Pr
 
 /**
  * One-off diagnostic for the "every DASH channel's manifest is not available" report: dash.js's own error only
- * says "<url> is not available", with no HTTP status -- which can't tell a real CDN rejection from the browser
- * silently blocking a withCredentials cross-origin request (CORS requires the server to echo back the caller's
- * exact origin plus Access-Control-Allow-Credentials for a credentialed request to succeed at all; see
- * setXHRWithCredentialsForType('MPD', ...) below). Probing the same URL once with and once without credentials,
- * alongside dash.js's own real request, tells them apart: a real CDN rejection fails (or succeeds) the same way
- * both times; a CORS-credentials mismatch only fails the credentialed one.
+ * says "<url> is not available", with no HTTP status. A first round using fetch() found "Failed to fetch" on
+ * both a plain and a credentialed request -- but fetch() to this CDN is already known broken on real Tizen
+ * hardware regardless of credentials (see fetchKeyViaXhr above), so that result says nothing about dash.js's
+ * own request, which goes through XMLHttpRequest with withCredentials set (setXHRWithCredentialsForType('MPD',
+ * ...) below) -- a real CORS-credentials mismatch fails that one specifically while a plain XHR still succeeds.
  */
 function probeManifest(chId: string, url: string) {
-  const probe = (withCreds: boolean) =>
-    fetch(url, { credentials: withCreds ? 'include' : 'omit', cache: 'no-store' })
-      .then((res) => remoteLog(chId, 'manifest_probe', (withCreds ? 'cred' : 'plain') + ' status=' + res.status))
-      .catch((e) => remoteLog(chId, 'manifest_probe', (withCreds ? 'cred' : 'plain') + ' threw=' + String(e && e.message)))
+  const probe = (withCreds: boolean) => {
+    const xhr = new XMLHttpRequest()
+    xhr.open('GET', url, true)
+    xhr.withCredentials = withCreds
+    const tag = withCreds ? 'xhr_cred' : 'xhr_plain'
+    xhr.onload = () => remoteLog(chId, 'manifest_probe', tag + ' status=' + xhr.status)
+    xhr.onerror = () => remoteLog(chId, 'manifest_probe', tag + ' xhr_error status=' + xhr.status)
+    xhr.send()
+  }
   probe(false)
   probe(true)
 }
