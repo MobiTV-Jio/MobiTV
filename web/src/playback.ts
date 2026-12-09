@@ -212,6 +212,13 @@ export class Engine {
       for (const t of ['MPD', 'MediaSegment', 'InitializationSegment']) {
         try { player.setXHRWithCredentialsForType(t, true) } catch { /* older dash.js: ignore */ }
       }
+      // The Android build (Streams.kt) sends these same auth headers on every manifest/segment request, not just
+      // the licence request -- via ExoPlayer's setDefaultRequestProperties(headers). This mirrors that: without
+      // them, the manifest/segment requests carry nothing identifying the account/device to the CDN beyond the
+      // manifest's own short-lived signed URL, unlike every other request this app makes.
+      try {
+        player.addRequestInterceptor((req: any) => { req.headers = Object.assign({}, req.headers, headers); return req })
+      } catch { /* older dash.js: ignore */ }
       try {
         player.addResponseInterceptor((resp: any) => {
           if (typeof resp.data === 'string' && resp.data.indexOf('availabilityTimeComplete') >= 0) resp.data = disableLowLatencySignal(resp.data)
