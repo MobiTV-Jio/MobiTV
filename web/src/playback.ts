@@ -212,13 +212,14 @@ export class Engine {
       for (const t of ['MPD', 'MediaSegment', 'InitializationSegment']) {
         try { player.setXHRWithCredentialsForType(t, true) } catch { /* older dash.js: ignore */ }
       }
-      // The Android build (Streams.kt) sends these same auth headers on every manifest/segment request, not just
-      // the licence request -- via ExoPlayer's setDefaultRequestProperties(headers). This mirrors that: without
-      // them, the manifest/segment requests carry nothing identifying the account/device to the CDN beyond the
-      // manifest's own short-lived signed URL, unlike every other request this app makes.
-      try {
-        player.addRequestInterceptor((req: any) => { req.headers = Object.assign({}, req.headers, headers); return req })
-      } catch { /* older dash.js: ignore */ }
+      // Tried matching Android's Streams.kt, which sends these same auth headers on every manifest/segment request
+      // via ExoPlayer's setDefaultRequestProperties(headers) -- confirmed live (Brave devtools) that this breaks
+      // it worse: those headers aren't "simple" for CORS, so the browser preflights with OPTIONS first, and the
+      // CDN's OPTIONS response carries duplicate Access-Control-Allow-* headers (apparently from two layers --
+      // a wildcard shield layer plus the origin's own), which Chrome rejects outright as a CORS error before the
+      // real GET is ever sent. A plain GET with only the manifest's own signed-URL token, no preflight, is what
+      // actually gets a clean single-origin response -- see watchManifestXhr's HTTP 200s below. ExoPlayer has no
+      // browser CORS model, so the native app never hits this; the web build has to leave these headers off.
       try {
         player.addResponseInterceptor((resp: any) => {
           if (typeof resp.data === 'string' && resp.data.indexOf('availabilityTimeComplete') >= 0) resp.data = disableLowLatencySignal(resp.data)
