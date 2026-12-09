@@ -49,6 +49,14 @@ function b64ToBuf(b64: string): ArrayBuffer {
   return u.buffer
 }
 
+/** Luna's bridge only carries JSON strings, so the raw Widevine challenge/license bytes travel as base64. */
+export function bufToB64(buf: ArrayBuffer): string {
+  const u = new Uint8Array(buf)
+  let bin = ''
+  for (let i = 0; i < u.length; i++) bin += String.fromCharCode(u[i])
+  return btoa(bin)
+}
+
 /**
  * Tizen has no helper service for the key fetch. fetch() from a real Tizen webview gets refused by Jio's backend in
  * cases where an identical request works over XMLHttpRequest or a native stack -- some lower-level difference
@@ -215,13 +223,36 @@ export class Engine {
     try {
       patchXhrTimeoutEnforcement((url) => remoteLog(ch.id, 'xhr_forced_abort', url.split('?')[0]))
       const v = this.video
+      const chId = ch.id
       const headers = Api.authHeaders(ch.id, r.cur ? r.cur.srno : 0)
       const dashjs = await import('dashjs') // heavy and DOM-dependent: only pulled in for channels that actually need it
       if (g !== this.gen) return // the user moved on before this loaded
       const player = dashjs.MediaPlayer().create()
       this.dash = player
-      if (r.play.license) {
+      const DE = (dashjs.MediaPlayer as any).events
+      const relayLicenseViaWebOS = r.play.license && Platform.hasService
+      if (r.play.license && !relayLicenseViaWebOS) {
         player.setProtectionData({ 'com.widevine.alpha': { serverURL: r.play.license, httpRequestHeaders: licenseHeaders(headers) } })
+      }
+      // Confirmed live: Jio's licenser 403s any request carrying a browser Origin header, which no web client can
+      // remove -- dash.js's own license filters can't help either, since it always performs the actual send itself
+      // via its own XHR (see _doLicenseRequest). So on webOS we leave protectionData's serverURL unset (dash.js's
+      // internal auto-fetch then silently no-ops, see _issueLicenseRequest's NO_LICENSE_SERVER_URL path) and instead
+      // take the raw CDM challenge off the public KEY_MESSAGE event, relay it through the webOS service (service.js,
+      // Node's own https client, no Origin header), and feed the response back in ourselves.
+      if (relayLicenseViaWebOS) {
+        player.on(DE.KEY_MESSAGE, (e: any) => {
+          const sessionToken = e && e.data && e.data.sessionToken
+          const message = e && e.data && e.data.message
+          if (!sessionToken || !message || !(message as ArrayBuffer).byteLength) return
+          Platform.luna('postBytes', { url: r.play.license, headers: licenseHeaders(headers), base64: bufToB64(message) }).then((res) => {
+            if (!res.returnValue || res.status < 200 || res.status > 299 || !res.base64) throw new Error('licence HTTP ' + (res.status || res.errorText))
+            ;(player.getProtectionController() as any).updateKeySession(sessionToken, b64ToBuf(res.base64))
+          }).catch((e2) => {
+            remoteLog(chId, 'error', 'DRM: licence relay failed -- ' + String((e2 as Error) && (e2 as Error).message || e2))
+            if (g === this.gen && this.onError) this.onError('dash licence relay failed: ' + String((e2 as Error) && (e2 as Error).message || e2))
+          })
+        })
       }
       for (const t of ['MPD', 'MediaSegment', 'InitializationSegment']) {
         try { player.setXHRWithCredentialsForType(t, true) } catch { /* older dash.js: ignore */ }
@@ -242,8 +273,6 @@ export class Engine {
       } catch { /* older dash.js: ignore */ }
       // diagnostic build: trace Widevine session lifecycle to Supabase while chasing the "plays a few seconds then
       // DRM error, restart helps briefly" report -- likely CDM session exhaustion on key rotation
-      const chId = ch.id
-      const DE = (dashjs.MediaPlayer as any).events
       const trace = (name: string) => (e: any) => remoteLog(chId, name, safeDetail(e))
       for (const name of ['KEY_SESSION_CREATED', 'KEY_SESSION_CLOSED', 'KEY_STATUSES_CHANGED', 'KEY_ERROR', 'LICENSE_REQUEST_COMPLETE']) {
         if (DE && DE[name]) player.on(DE[name], trace(name.toLowerCase()))
