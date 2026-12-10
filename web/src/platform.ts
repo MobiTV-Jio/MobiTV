@@ -1,26 +1,30 @@
-/** Thin platform layer: everything that differs between LG webOS, Samsung Tizen and a plain browser lives here. */
+/** Thin platform layer: everything that differs between LG webOS, Samsung Tizen, Windows and a plain browser lives here. */
 const SERVICE = 'luna://com.vistaar.tv.webos.service/'
 const TIZEN_RELAY_PORT = 47583
 
 export const Platform = {
   get isWebOS(): boolean { return /Web0S|webOS/i.test(navigator.userAgent) },
   get isTizen(): boolean { return /Tizen/i.test(navigator.userAgent) },
-  /** Short name of the TV platform, for the About screen. */
-  get name(): string { return this.isTizen ? 'Samsung Tizen' : this.isWebOS ? 'LG webOS' : 'Browser' },
+  /** Set by windows/preload.js (contextBridge) -- never present in a TV webview or a plain browser. */
+  get isWindows(): boolean { return !!(window as any).vistaarRelay },
+  /** Short name of the platform, for the About screen. */
+  get name(): string { return this.isTizen ? 'Samsung Tizen' : this.isWebOS ? 'LG webOS' : this.isWindows ? 'Windows' : 'Browser' },
   /** Chromium major version, e.g. 68 on webOS 5. */
   get chromium(): number { return parseInt((/Chrome\/(\d+)/.exec(navigator.userAgent) || [])[1] || '0', 10) },
   get hasService(): boolean { return typeof (window as any).PalmServiceBridge === 'function' },
   /** Whether a native, non-webview relay (for requests Jio's servers refuse from any browser) is available at all. */
-  get canRelay(): boolean { return this.hasService || this.isTizen },
+  get canRelay(): boolean { return this.hasService || this.isTizen || this.isWindows },
 
-  /** Call the helper JS service packaged with the app (webOS) or the Web Service companion (Tizen) -- see
-   * webos/services/com.vistaar.tv.webos.service/service.js and tizen/service/index.js. Both expose the same
-   * fetchBytes/postBytes contract; only the transport differs (Luna's bridge vs. a loopback HTTP call). */
+  /** Call the helper JS service packaged with the app (webOS), the Web Service companion (Tizen), or the Electron
+   * main process (Windows) -- see webos/services/com.vistaar.tv.webos.service/service.js, tizen/service/index.js
+   * and windows/relay.js. All three expose the same fetchBytes/postBytes contract; only the transport differs
+   * (Luna's bridge, a loopback HTTP call, or an IPC call through the preload bridge). */
   relay(method: string, params: unknown, timeoutMs = 20000): Promise<any> {
     if (this.hasService) return this.luna(method, params, timeoutMs)
     if (this.isTizen) {
       return fetch('http://127.0.0.1:' + TIZEN_RELAY_PORT + '/' + method, { method: 'POST', body: JSON.stringify(params) }).then((r) => r.json())
     }
+    if (this.isWindows) return (window as any).vistaarRelay[method](params)
     return Promise.reject(new Error('no relay available'))
   },
 

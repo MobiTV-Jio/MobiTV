@@ -170,6 +170,13 @@ export class Engine {
           fetchKeyViaXhr(context.url, Api.authHeaders(chId, 0)).then(done).catch(fail)
           return
         }
+        if (Platform.isWindows) {
+          Platform.relay('fetchBytes', { url: context.url, headers: Api.authHeaders(chId, 0) }).then((res) => {
+            if (!res.returnValue || res.status !== 200 || !res.base64) throw new Error('key HTTP ' + (res.status || res.errorText))
+            done(b64ToBuf(res.base64))
+          }).catch(fail)
+          return
+        }
         if (!Platform.hasService) return super.load(context, config, callbacks)
         Platform.luna('fetchBytes', { url: context.url, headers: Api.authHeaders(chId, 0) }).then((res) => {
           if (!res.returnValue || res.status !== 200 || !res.base64) throw new Error('key HTTP ' + (res.status || res.errorText))

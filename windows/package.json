@@ -1,0 +1,23 @@
+{
+  "name": "vistaar-windows",
+  "private": true,
+  "version": "0.5.0",
+  "main": "main.js",
+  "scripts": {
+    "stage": "node stage.mjs",
+    "start": "npm run stage && electron .",
+    "package": "cd ../web && npm run build && cd ../windows && npm run stage && electron-builder"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.vistaar.tv.windows",
+    "productName": "Vistaar",
+    "directories": { "output": "out" },
+    "files": ["main.js", "preload.js", "relay.js", "app/**/*"],
+    "win": { "target": "nsis", "icon": "build/icon.ico" },
+    "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true }
+  }
+}
