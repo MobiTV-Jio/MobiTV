@@ -140,6 +140,16 @@ export class Engine {
     if (ch.url) { // third-party stream: the TV's own player (no CORS needed, no Jio tokens ever sent)
       v.src = r.play.url; v.play().catch(() => {}); return
     }
+    // Diagnostic only, never blocks playback: on Tizen the manifest XHR has been failing with no HTTP status at
+    // all (network failure or a CORS rejection -- JS can't tell which apart). The native relay (service.js) makes
+    // the same request over a plain Node https client with no browser CORS model, so comparing its result against
+    // the browser's own failure tells us whether this is a WebKit/CORS problem or the device really can't reach
+    // the CDN at all.
+    if (Platform.canRelay) {
+      Platform.relay('fetchBytes', { url: r.play.url }).then((res) => {
+        remoteLog('player', 'probe', (ch.name || '') + ': manifest via relay -> ' + (res && res.returnValue ? 'HTTP ' + res.status + ' (' + res.length + 'b)' : (res && res.errorText)))
+      }).catch((e) => { remoteLog('player', 'probe', (ch.name || '') + ': manifest via relay failed: ' + String((e as Error) && (e as Error).message || e)) })
+    }
     if (r.play.dash) return this.loadDash(ch, r, g)
     const tok = tokenOf(r.play.url)
     const Base = (Hls as any).DefaultConfig.loader
