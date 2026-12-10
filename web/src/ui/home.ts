@@ -9,7 +9,9 @@ import { Free } from '../free'
 import { buildRows } from '../homerows'
 
 /** Home: a hero for what you watched last, then rows (recent, favourites, categories). Port of HomeActivity. */
-export function homeScreen(p?: { focusId?: string | number }): Screen {
+const RECENT = -1, FAVS = -2 // stable row keys for the focus-restore below; category rows use their genre id instead
+
+export function homeScreen(p?: { focusId?: string | number; focusRow?: number }): Screen {
   const header = makeHeader('home')
   const jio = Store.loggedIn
   let heroCh: Channel | null = null
@@ -27,7 +29,7 @@ export function homeScreen(p?: { focusId?: string | number }): Screen {
 
   const frac = (s: number, e: number) => Math.max(0, Math.min(1, (Date.now() - s) / Math.max(1, e - s)))
   const homePool = (): Channel[] => { const p = Catalog.playableChannels(); return p.length ? p : Catalog.scanning ? [] : Catalog.freeChannels() }
-  const play = (c: Channel) => App.go('player', { id: c.id, list: 'jio', from: { name: 'home', params: { focusId: c.id } } })
+  const play = (c: Channel, rowKey?: number) => App.go('player', { id: c.id, list: 'jio', from: { name: 'home', params: { focusId: c.id, focusRow: rowKey } } })
 
   function bindHero(ch: Channel) {
     heroCh = ch
@@ -57,15 +59,15 @@ export function homeScreen(p?: { focusId?: string | number }): Screen {
     })
   }
 
-  function strip(title: string, list: Channel[], tall = false): HTMLElement | null {
+  function strip(title: string, list: Channel[], tall: boolean, rowKey: number): HTMLElement | null {
     if (!list.length) return null
     const st = h('div', { class: 'strip' })
     list.forEach((c) => {
-      const cd = card(c, c.url ? Free.catName(c.lang) : langName(c.lang), () => play(c), () => { Catalog.toggleFav(c.id); sig = ''; render() }, tall)
+      const cd = card(c, c.url ? Free.catName(c.lang) : langName(c.lang), () => play(c, rowKey), () => { Catalog.toggleFav(c.id); sig = ''; render() }, tall)
       cd.addEventListener('vfocus', () => reveal(cd, st))
       st.appendChild(cd)
     })
-    return h('div', { class: 'sec' }, h('h2', null, title), st)
+    return h('div', { class: 'sec', 'data-row': rowKey }, h('h2', null, title), st)
   }
 
   /** Keep the focused card on screen: scroll the strip sideways and the page up/down. */
@@ -88,17 +90,17 @@ export function homeScreen(p?: { focusId?: string | number }): Screen {
     const cats = buildRows(Catalog.playableChannels(), Catalog.freeChannels(), Store.genres, Store.langs, (c) => Free.catName(c.lang))
     const target = Catalog.recents()[0] || Catalog.favourites()[0] || (cats[0] && cats[0].list[0]) || pool[0]
     if (!heroCh || heroCh.id !== target.id) bindHero(target)
-    const specs: Array<[string, Channel[], boolean]> = [
-      ['Recently watched', Catalog.recents(), false],
-      ['Your favourites', Catalog.favourites(), true],
+    const specs: Array<[string, Channel[], boolean, number]> = [
+      ['Recently watched', Catalog.recents(), false, RECENT],
+      ['Your favourites', Catalog.favourites(), true, FAVS],
     ]
-    cats.forEach((r) => specs.push([r.name + '  ·  ' + r.list.length + ' channels', r.list.slice(0, 14), true]))
+    cats.forEach((r) => specs.push([r.name + '  ·  ' + r.list.length + ' channels', r.list.slice(0, 14), true, r.genre]))
     const next = specs.map((s) => s[0] + ':' + s[1].map((c) => c.id + (Catalog.isFav(c.id) ? '*' : '')).join(',')).join('|')
     if (next === sig) return
     sig = next
     const keepFocus = focused() && rows.contains(focused())
     clear(rows)
-    specs.forEach((s) => { const sct = strip(s[0], s[1], s[2]); if (sct) rows.appendChild(sct) })
+    specs.forEach((s) => { const sct = strip(s[0], s[1], s[2], s[3]); if (sct) rows.appendChild(sct) })
     if (!keepFocus && !focused()) focusFirst('[data-watch]')
   }
 
@@ -106,7 +108,12 @@ export function homeScreen(p?: { focusId?: string | number }): Screen {
     el,
     mount() {
       Catalog.onChange = render; Catalog.start(false); render()
-      const target = p && p.focusId != null ? (rows.querySelector(`[data-id="${p.focusId}"]`) as HTMLElement | null) : null
+      // the channel may also sit in "Recently watched" (it was just played), so look in its own row first or that
+      // would always win just by being searched first
+      const target = p && p.focusId != null
+        ? (rows.querySelector(`[data-row="${p.focusRow}"] [data-id="${p.focusId}"]`) as HTMLElement | null) ||
+          (rows.querySelector(`[data-id="${p.focusId}"]`) as HTMLElement | null)
+        : null
       if (target) setFocus(target); else focusFirst('[data-watch]')
     },
     unmount() { Catalog.onChange = null },
