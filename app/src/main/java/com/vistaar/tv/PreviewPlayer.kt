@@ -51,7 +51,7 @@ class PreviewPlayer(private val a: Activity) {
                 })
             }
         current = ch; live = g; view.setAspectRatio(16f / 9f)
-        p.setMediaSource(Streams.source(ch, r.play, r.cur?.srno ?: 0)); p.prepare(); p.playWhenReady = true
+        p.setMediaSource(Streams.source(ch, r.play, r.cur?.srno ?: 0, forceL3 = true)); p.prepare(); p.playWhenReady = true
     }
 
     /** Hides the picture and halts playback but keeps the player for the next channel. */
