@@ -137,7 +137,18 @@ export class Engine {
       if (g !== this.gen) return
       this.logError('Timed out waiting for playback to start')
     }, r.play.dash ? 40_000 : 20_000)
-    if (ch.url) { // third-party stream: the TV's own player (no CORS needed, no Jio tokens ever sent)
+    if (ch.url) { // third-party stream: no CORS needed, no Jio tokens ever sent
+      // Chromium (desktop, Electron, and most TV WebKit builds) has no native HLS support in <video src>, so an
+      // .m3u8 free-channel URL silently fails there (FFmpegDemuxer: open context failed) even though the exact
+      // same code plays it fine on Safari/iOS, which does support it natively. Route those through hls.js, same
+      // as Jio's own HLS channels below; anything else (direct mp4/ts) keeps using the plain <video> element.
+      if (r.play.url.split('?')[0].slice(-5) === '.m3u8' && Hls.isSupported()) {
+        const hls = new Hls({ enableWorker: false, maxBufferLength: this.preview ? 8 : 30, backBufferLength: 10 })
+        this.hls = hls
+        hls.on(Hls.Events.ERROR, (_e, d) => { if (d.fatal && g === this.gen) this.logError(d.details) })
+        hls.loadSource(r.play.url); hls.attachMedia(v); v.play().catch(() => {})
+        return
+      }
       v.src = r.play.url; v.play().catch(() => {}); return
     }
     // Diagnostic only, never blocks playback: on Tizen the manifest XHR has been failing with no HTTP status at
