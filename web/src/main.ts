@@ -15,7 +15,7 @@ import { settingsScreen } from './ui/settings'
 
 App.register('login', loginScreen)
 App.register('language', languageScreen)
-App.register('home', () => homeScreen())
+App.register('home', homeScreen)
 App.register('jiotv', () => browserScreen('jio'))
 App.register('freetv', () => browserScreen('free'))
 App.register('hd', () => browserScreen('hd'))

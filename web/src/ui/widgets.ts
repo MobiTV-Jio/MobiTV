@@ -35,7 +35,7 @@ export function card(ch: Channel, sub: string, onOpen: () => void, onHold: () =>
   const star = h('span', { class: 'star' }, icon('star', 26))
   const upd = () => { star.style.display = Catalog.isFav(ch.id) ? '' : 'none' }
   upd()
-  const el = h('div', { class: 'card' + (tall ? ' tall' : ''), f: true, style: { background: artBg(ch.id) }, onclick: onOpen, onvhold: () => { onHold(); upd() } },
+  const el = h('div', { class: 'card' + (tall ? ' tall' : ''), f: true, 'data-id': ch.id, style: { background: artBg(ch.id) }, onclick: onOpen, onvhold: () => { onHold(); upd() } },
     h('div', { class: 'shade' }), h('div', { class: 'tl' }, liveBadge()), star,
     h('div', { class: 'foot' }, logoBox(ch, 48), h('div', { class: 't' }, h('div', { class: 'a1' }, Catalog.label(ch)), h('div', { class: 'a2' }, sub))))
   return el

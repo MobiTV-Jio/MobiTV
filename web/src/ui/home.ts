@@ -9,7 +9,7 @@ import { Free } from '../free'
 import { buildRows } from '../homerows'
 
 /** Home: a hero for what you watched last, then rows (recent, favourites, categories). Port of HomeActivity. */
-export function homeScreen(): Screen {
+export function homeScreen(p?: { focusId?: string | number }): Screen {
   const header = makeHeader('home')
   const jio = Store.loggedIn
   let heroCh: Channel | null = null
@@ -27,7 +27,7 @@ export function homeScreen(): Screen {
 
   const frac = (s: number, e: number) => Math.max(0, Math.min(1, (Date.now() - s) / Math.max(1, e - s)))
   const homePool = (): Channel[] => { const p = Catalog.playableChannels(); return p.length ? p : Catalog.scanning ? [] : Catalog.freeChannels() }
-  const play = (c: Channel) => App.go('player', { id: c.id, list: 'jio', from: { name: 'home' } })
+  const play = (c: Channel) => App.go('player', { id: c.id, list: 'jio', from: { name: 'home', params: { focusId: c.id } } })
 
   function bindHero(ch: Channel) {
     heroCh = ch
@@ -104,7 +104,11 @@ export function homeScreen(): Screen {
 
   return {
     el,
-    mount() { Catalog.onChange = render; Catalog.start(false); render(); focusFirst('[data-watch]') },
+    mount() {
+      Catalog.onChange = render; Catalog.start(false); render()
+      const target = p && p.focusId != null ? (rows.querySelector(`[data-id="${p.focusId}"]`) as HTMLElement | null) : null
+      if (target) setFocus(target); else focusFirst('[data-watch]')
+    },
     unmount() { Catalog.onChange = null },
     onBack() {
       const f = focused()
