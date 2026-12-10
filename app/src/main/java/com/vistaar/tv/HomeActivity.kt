@@ -18,6 +18,13 @@ import androidx.recyclerview.widget.RecyclerView
 
 /** Home: a hero for what you watched last (or your first favourite), then rows of channels. */
 class HomeActivity : Activity() {
+    companion object {
+        // Survives this Activity being torn down while PlayerActivity is in front (common on low-memory TVs), unlike
+        // an instance field: Section itself can't survive that (its Views die with the Activity), so Back re-searches
+        // every row for this id instead of jumping straight back to where it was.
+        private var lastPlayedId: Long? = null
+    }
+
     private class Section(val box: LinearLayout, val title: TextView, val adapter: StripAdapter, val strip: RecyclerView)
 
     private lateinit var header: Header
@@ -43,7 +50,6 @@ class HomeActivity : Activity() {
     private lateinit var column: LinearLayout
     private lateinit var newCatRow: () -> Section
     private var heroCh: Channel? = null
-    private var lastPlayed: Pair<Section, Long>? = null // row + channel id to refocus when Back returns from the player
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
@@ -119,8 +125,7 @@ class HomeActivity : Activity() {
 
         // ---- rows
         fun section(tiles: Boolean): Section {
-            lateinit var sec: Section
-            val adapter = StripAdapter(this, tiles, { play(it, sec) }, { Catalog.toggleFav(it.id); refreshRows(true) })
+            val adapter = StripAdapter(this, tiles, { play(it) }, { Catalog.toggleFav(it.id); refreshRows(true) })
             val title = txt("", 30, N.TEXT, 600)
             val stripView = strip(adapter, if (tiles) 250 else 262)
             val box = LinearLayout(this).apply {
@@ -128,8 +133,7 @@ class HomeActivity : Activity() {
                 addView(title, LinearLayout.LayoutParams(-2, -2).apply { marginStart = px(96) })
                 addView(stripView, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(12) })
             }
-            sec = Section(box, title, adapter, stripView)
-            return sec
+            return Section(box, title, adapter, stripView)
         }
         recent = section(false); favs = section(true)
         newCatRow = { section(true) }
@@ -167,8 +171,8 @@ class HomeActivity : Activity() {
         Catalog.onChange = { refresh() }
         Catalog.start(false)
         refresh()
-        val pending = lastPlayed; lastPlayed = null
-        if (pending == null || !focusChannel(pending.first, pending.second)) watchBtn.requestFocus()
+        val pending = lastPlayedId; lastPlayedId = null
+        if (pending == null || !focusChannel(pending)) watchBtn.requestFocus()
     }
 
     override fun onPause() { super.onPause(); Catalog.onChange = null }
@@ -180,16 +184,14 @@ class HomeActivity : Activity() {
 
     private fun goLogin() { startActivity(Intent(this, SplashActivity::class.java)); finish() }
 
-    private fun play(ch: Channel, from: Section? = null) {
-        lastPlayed = from?.let { it to ch.id }
+    private fun play(ch: Channel) {
+        lastPlayedId = ch.id
         startActivity(Intent(this, PlayerActivity::class.java).putExtra("id", ch.id))
     }
 
-    /** Refocuses the channel [id] was played from, preferring the row it came from, so Back doesn't reset focus to the hero. */
-    private fun focusChannel(from: Section, id: Long): Boolean {
-        val rows = (listOf(recent, favs) + catRows)
-        val ordered = listOf(from) + rows.filter { it !== from }
-        for (s in ordered) {
+    /** Refocuses the row tile for channel [id], so Back from the player doesn't reset focus to the hero. */
+    private fun focusChannel(id: Long): Boolean {
+        for (s in listOf(recent, favs) + catRows) {
             val idx = s.adapter.items.indexOfFirst { it.id == id }
             if (idx < 0) continue
             val vh = s.strip.findViewHolderForAdapterPosition(idx)
