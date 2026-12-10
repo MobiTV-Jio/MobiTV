@@ -12,7 +12,7 @@
   <tizen:privilege name="http://tizen.org/privilege/application.launch"/>
   <access origin="*" subdomains="true"/>
   <tizen:setting screen-orientation="landscape" context-menu="disable" background-support="disable" encryption="disable" install-location="auto" hwkey-event="enable"/>
-  <!-- Relays the Widevine licence request outside the webview's browser sandbox -- see service/index.js. Same
+  <!-- Relays the Widevine licence request outside the webview's browser sandbox, see service/index.js. Same
        package ID as the UI app, different application ID, per Tizen's web-service model. -->
   <tizen:service id="FtySvnVstr.LicenseRelay">
     <tizen:content src="service/index.js"/>
