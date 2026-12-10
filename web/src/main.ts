@@ -36,6 +36,17 @@ import { installCrashHandler } from './remotelog'
 import { logoBox } from './ui/widgets'
 ;(window as any).__v = { Api, Catalog, Free, logoBox, resolve, Engine, App } // debugging hook (used by the emulator test scripts)
 
+// Some real Tizen hardware ships a Chromium old enough to lack Promise.allSettled (added in Chrome 76),
+// which dash.js's buffer controller calls on every segment append/abort -- without this, Jio/DRM channels
+// throw there forever and never finish loading.
+if (!(Promise as any).allSettled) {
+  (Promise as any).allSettled = (proms: Promise<any>[]) =>
+    Promise.all(proms.map((p) => p.then(
+      (value) => ({ status: 'fulfilled', value }),
+      (reason) => ({ status: 'rejected', reason }),
+    )))
+}
+
 installCrashHandler()
 Platform.init()
 App.start()
