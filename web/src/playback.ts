@@ -3,7 +3,6 @@ import type * as DashJs from 'dashjs'
 import * as Api from './api'
 import { Epg } from './catalog'
 import { Platform } from './platform'
-import { remoteLog, safeDetail } from './remotelog'
 import { Store } from './store'
 import { patchXhrTimeoutEnforcement } from './xhrtimeout'
 import { LANG_CODES, type Channel, type Play, type Program } from './types'
@@ -95,32 +94,6 @@ export function disableLowLatencySignal(manifestXml: string): string {
   return manifestXml.replace(/(availabilityTimeComplete\s*=\s*)"false"/gi, '$1"true"')
 }
 
-/**
- * One-off diagnostic for the "every DASH channel's manifest is not available" report: dash.js's own error only
- * says "<url> is not available", with no HTTP status. Two earlier rounds fired a second, parallel request at the
- * same signed manifest URL to read its status directly -- but Jio's __hdnea__ tokens look short-lived and
- * possibly single-use, so a second request racing dash.js's own real one for the same URL risks consuming or
- * disturbing it, which may be why the symptom changed from an instant explicit error to a silent watchdog-only
- * hang once the probe started actually reaching the CDN. This instead only watches: it patches XMLHttpRequest
- * once to tag the one real request matching the manifest's path (ignoring the token, which changes every retry)
- * and logs its status when it finishes, without ever sending a request of its own.
- */
-let manifestWatch: { chId: string; path: string } | null = null
-let manifestWatchPatched = false
-function watchManifestXhr(chId: string, url: string) {
-  manifestWatch = { chId, path: url.split('?')[0] }
-  if (manifestWatchPatched || typeof XMLHttpRequest === 'undefined') return
-  manifestWatchPatched = true
-  const open = XMLHttpRequest.prototype.open
-  XMLHttpRequest.prototype.open = function (this: XMLHttpRequest, method: string, url: string, ...rest: unknown[]) {
-    const watch = manifestWatch
-    if (watch && String(url).split('?')[0] === watch.path) {
-      this.addEventListener('loadend', () => remoteLog(watch.chId, 'manifest_xhr_status', 'status=' + this.status))
-    }
-    return open.apply(this, [method, url, ...rest] as any)
-  }
-}
-
 export interface Level { index: number; height: number; bitrate: number }
 export interface AudioOpt { index: number; name: string; key: string; selected: boolean }
 
@@ -151,13 +124,10 @@ export class Engine {
     const g = this.gen
     const v = this.video
     v.muted = this.preview
-    // Logs showed zero 'xhr_forced_abort' (web/src/xhrtimeout.ts) next to every watchdog_fired on the Sony bouquet --
-    // the browser's own XHR timeout fires fine. The real cause: dash.js retries a failed MPD fetch 3 times by
-    // default (10s timeout + a short gap each = ~31s worst case), but this watchdog was cutting that off at 20s on
-    // every single attempt, tearing the player down before dash.js's own retry ever got to finish or succeed.
+    // dash.js retries a failed MPD fetch 3 times by default (10s timeout + a short gap each = ~31s worst case), so
+    // DASH channels get a longer watchdog than other streams to avoid tearing the player down before that finishes.
     this.watchdog = setTimeout(() => {
       if (g !== this.gen || !this.onError) return
-      remoteLog(ch.id, 'watchdog_fired', r.play.dash ? 'dash' : 'other')
       this.onError('Timed out waiting for playback to start')
     }, r.play.dash ? 40_000 : 20_000)
     if (ch.url) { // third-party stream: the TV's own player (no CORS needed, no Jio tokens ever sent)
@@ -221,9 +191,8 @@ export class Engine {
    */
   private async loadDash(ch: Channel, r: Resolved, g: number) {
     try {
-      patchXhrTimeoutEnforcement((url) => remoteLog(ch.id, 'xhr_forced_abort', url.split('?')[0]))
+      patchXhrTimeoutEnforcement()
       const v = this.video
-      const chId = ch.id
       const headers = Api.authHeaders(ch.id, r.cur ? r.cur.srno : 0)
       const dashjs = await import('dashjs') // heavy and DOM-dependent: only pulled in for channels that actually need it
       if (g !== this.gen) return // the user moved on before this loaded
@@ -257,7 +226,6 @@ export class Engine {
             if (!res.returnValue || res.status < 200 || res.status > 299 || !res.base64) throw new Error('licence HTTP ' + (res.status || res.errorText))
             return sessionToken.session.update(b64ToBuf(res.base64))
           }).catch((e2) => {
-            remoteLog(chId, 'error', 'DRM: licence relay failed -- ' + String((e2 as Error) && (e2 as Error).message || e2))
             if (g === this.gen && this.onError) this.onError('dash licence relay failed: ' + String((e2 as Error) && (e2 as Error).message || e2))
           })
         })
@@ -271,23 +239,14 @@ export class Engine {
       // CDN's OPTIONS response carries duplicate Access-Control-Allow-* headers (apparently from two layers --
       // a wildcard shield layer plus the origin's own), which Chrome rejects outright as a CORS error before the
       // real GET is ever sent. A plain GET with only the manifest's own signed-URL token, no preflight, is what
-      // actually gets a clean single-origin response -- see watchManifestXhr's HTTP 200s below. ExoPlayer has no
-      // browser CORS model, so the native app never hits this; the web build has to leave these headers off.
+      // actually gets a clean single-origin response. ExoPlayer has no browser CORS model, so the native app never
+      // hits this; the web build has to leave these headers off.
       try {
         player.addResponseInterceptor((resp: any) => {
           if (typeof resp.data === 'string' && resp.data.indexOf('availabilityTimeComplete') >= 0) resp.data = disableLowLatencySignal(resp.data)
           return resp
         })
       } catch { /* older dash.js: ignore */ }
-      // diagnostic build: trace Widevine session lifecycle to Supabase while chasing the "plays a few seconds then
-      // DRM error, restart helps briefly" report -- likely CDM session exhaustion on key rotation
-      const trace = (name: string) => (e: any) => remoteLog(chId, name, safeDetail(e))
-      for (const name of ['KEY_SESSION_CREATED', 'KEY_SESSION_CLOSED', 'KEY_STATUSES_CHANGED', 'KEY_ERROR', 'LICENSE_REQUEST_COMPLETE']) {
-        if (PE && PE[name]) player.on(PE[name], trace(name.toLowerCase()))
-      }
-      v.addEventListener('playing', () => { if (g === this.gen) remoteLog(chId, 'playing', '') }, { once: true })
-      remoteLog(chId, 'dash_start', r.play.url.split('?')[0])
-      watchManifestXhr(chId, r.play.url)
       player.on('error', (e: any) => {
         // Confirmed live: leaving serverURL unset so our own KEY_MESSAGE relay owns licensing (see above) still
         // makes dash.js's own internal auto-fetch attempt run and fail with error 111 (no license server URL) --
@@ -295,14 +254,12 @@ export class Engine {
         // though playback is actually fine (the real licence came back through the relay). Expected and harmless
         // only when we deliberately did that; on any other codec/platform a 111 is still a real DRM setup error.
         if (relayLicense && e && e.error && e.error.code === 111) return
-        remoteLog(chId, 'error', safeDetail(e) + ' ' + (e && e.error && e.error.message))
         if (g === this.gen && this.onError) this.onError('dash ' + (e && e.error && (e.error.code || e.error)) + (e && e.error && e.error.message ? ' ' + e.error.message : ''))
       })
       player.initialize(v, r.play.url, true)
     } catch (e) {
       // dash.js assumes browser APIs an older TV webview may not have; a throw here would otherwise be an unhandled
       // rejection that never reaches onError, leaving the UI stuck on "Loading..." with no way out
-      remoteLog(ch.id, 'dash_setup_failed', String((e as Error) && (e as Error).message || e))
       if (g === this.gen && this.onError) this.onError('dash setup failed: ' + String((e as Error) && (e as Error).message || e))
     }
   }
