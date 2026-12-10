@@ -237,7 +237,11 @@ export class Engine {
           })
         })
       }
-      for (const t of ['MPD', 'MediaSegment', 'InitializationSegment']) {
+      // MPD itself is excluded: it's authorised by its own signed URL, not the cookie, and asking for credentials
+      // on that cross-origin request needs the CDN's CORS response to allow credentials too. On Tizen the manifest
+      // fetch was failing with dash.js's generic "is not available" loader error (no CORS message reaches us) --
+      // dropping credentials from just this request is the untried fix for that; needs a live Tizen retest.
+      for (const t of ['MediaSegment', 'InitializationSegment']) {
         try { player.setXHRWithCredentialsForType(t, true) } catch { /* older dash.js: ignore */ }
       }
       // Tried matching Android's Streams.kt, which sends these same auth headers on every manifest/segment request
