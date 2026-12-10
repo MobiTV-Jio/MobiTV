@@ -67,6 +67,7 @@ export function settingsScreen(p?: { cat?: number }): Screen {
       { label: 'Exit app', desc: 'Close the app', act: () => exitDialog() },
     ] },
     { label: 'About', icon: 'info', intro: 'Share these details if something isn’t working.', rows: () => [
+      { label: 'Debug mode', desc: 'Turn on only if asked, while reporting an issue: sends diagnostic logs so it can be looked into remotely', selected: Store.debugMode, act: () => { Store.debugMode = !Store.debugMode; render() } },
       { label: 'App version', value: VERSION, kind: 'info' },
       { label: 'Check for updates', desc: 'Looks for a newer Vistaar on GitHub', value: updateState, act: () => checkUpdate() },
       { label: 'Disclaimer', desc: 'What Vistaar is, and is not', act: () => App.go('disclaimer', { view: true }) },

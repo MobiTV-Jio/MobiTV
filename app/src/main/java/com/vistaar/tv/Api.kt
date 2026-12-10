@@ -133,7 +133,7 @@ object Api {
         val body = JSONObject().put("appName", APP_NAME).put("deviceId", Store.deviceId).toString().toRequestBody(JSON)
         val (code, text) = call(Request.Builder().url(TOKENS + "v2/expireallusers").post(body)
             .header("Content-Type", "application/json").header("x-platform", "androidmobile").header("temptoken", p.temp).build())
-        android.util.Log.d("Vistaar", "expireallusers -> $code")
+        RemoteLog.d("expireallusers -> $code")
         val root = try { JSONObject(text) } catch (e: Exception) { return "Unexpected reply from Jio ($code)." }
         val d = root.optJSONObject("data") ?: root
         val sso = d.optString("ssoToken"); val auth = d.optString("authToken"); val refresh = d.optString("refreshToken")
@@ -153,8 +153,8 @@ object Api {
                 .header("Content-Type", "application/json").header("accesstoken", Store.auth).header("ssotoken", Store.sso).header("devicetype", "phone")
                 .header("versionCode", "424").header("os", "android").header("uniqueId", Store.uniqueId).build()
             val c = http.newBuilder().callTimeout(6, TimeUnit.SECONDS).build().newCall(req).execute().use { it.code }
-            android.util.Log.d("Vistaar", "logout -> $c")
-        } catch (e: Exception) { android.util.Log.d("Vistaar", "logout failed: $e") }
+            RemoteLog.d("logout -> $c")
+        } catch (e: Exception) { RemoteLog.d("logout failed: $e") }
     }
 
     /** Headers the app sends on playback calls and on every HLS segment request. */
@@ -240,7 +240,7 @@ object Api {
                 .header("Content-Type", "application/json").header("accesstoken", Store.auth).header("devicetype", "phone")
                 .header("versionCode", "424").header("os", "android").header("uniqueId", Store.uniqueId).build())
         } catch (e: java.io.IOException) { return false } // the caller keeps its 419
-        android.util.Log.d("Vistaar", "refreshtoken -> $code")
+        RemoteLog.d("refreshtoken -> $code")
         if (refreshRejected(code) && Store.auth == stale) sessionExpired = true
         if (code !in 200..299) return false
         val root = try { JSONObject(text) } catch (e: Exception) { return false }
@@ -264,7 +264,7 @@ object Api {
         val stale = Store.auth
         var code = go()
         if (code == 419 && refreshAuth(stale)) code = go()
-        android.util.Log.d("Vistaar", "beginsession -> $code")
+        RemoteLog.d("beginsession -> $code")
     }
 
     /**
@@ -297,7 +297,7 @@ object Api {
         val stale = Store.auth
         var (code, text) = go()
         if (code == 419 && refreshAuth(stale)) { val r = go(); code = r.first; text = r.second }
-        android.util.Log.d("Vistaar", "geturl ch=${ch.id} -> $code") // never log the body: it carries the stream token
+        RemoteLog.d("geturl ch=${ch.id} -> $code") // never log the body: it carries the stream token
         if (code !in 200..299) throw ApiException("Playback HTTP $code: ${text.take(120)}")
         return parsePlay(JSONObject(text))
     }
@@ -328,7 +328,8 @@ object Api {
 /** Session tokens persisted across launches. */
 object Store {
     private lateinit var sp: android.content.SharedPreferences
-    fun init(c: Context) { sp = c.getSharedPreferences("vistaar", Context.MODE_PRIVATE); Free.dir = c.cacheDir }
+    lateinit var appContext: Context private set
+    fun init(c: Context) { appContext = c.applicationContext; sp = c.getSharedPreferences("vistaar", Context.MODE_PRIVATE); Free.dir = c.cacheDir }
     private fun s(k: String) = sp.getString(k, "") ?: ""
     val deviceId: String get() = s("deviceId").ifEmpty {
         java.util.UUID.randomUUID().toString().replace("-", "").take(16).also { sp.edit().putString("deviceId", it).apply() }
@@ -340,6 +341,8 @@ object Store {
     val loggedIn get() = sso.isNotEmpty()
     /** "Continue with free channels": no Jio sign-in, only the free playlist. */
     var freeOnly: Boolean get() = sp.getBoolean("freeOnly", false); set(v) { sp.edit().putBoolean("freeOnly", v).apply() }
+    /** Ships diagnostic logs to the developer; off unless the user turns it on in Settings while reporting an issue. */
+    var debugMode: Boolean get() = sp.getBoolean("debugMode", false); set(v) { sp.edit().putBoolean("debugMode", v).apply() }
     /** Version of the disclaimer the user accepted (0 = never); see DisclaimerActivity.VERSION. */
     var disclaimerV: Int get() = sp.getInt("disclaimerV", 0); set(v) { sp.edit().putInt("disclaimerV", v).apply() }
     val hasAccess get() = loggedIn || freeOnly

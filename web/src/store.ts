@@ -24,6 +24,9 @@ export const Store = {
   get loggedIn() { return this.sso !== '' },
   get freeOnly() { return get('freeOnly') === '1' },
   set freeOnly(v: boolean) { if (v) set('freeOnly', '1'); else del('freeOnly') },
+  /** Ships diagnostic logs to the developer; off unless the user turns it on in Settings while reporting an issue. */
+  get debugMode() { return get('debugMode') === '1' },
+  set debugMode(v: boolean) { if (v) set('debugMode', '1'); else del('debugMode') },
   /** Version of the disclaimer the user accepted (0 = never). */
   get disclaimerV() { return Number(get('disclaimerV') || 0) },
   set disclaimerV(v: number) { set('disclaimerV', String(v)) },

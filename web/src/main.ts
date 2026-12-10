@@ -32,9 +32,11 @@ import * as Api from './api'
 import { Catalog } from './catalog'
 import { Engine, resolve } from './playback'
 import { Free } from './free'
+import { installCrashHandler } from './remotelog'
 import { logoBox } from './ui/widgets'
 ;(window as any).__v = { Api, Catalog, Free, logoBox, resolve, Engine, App } // debugging hook (used by the emulator test scripts)
 
+installCrashHandler()
 Platform.init()
 App.start()
 

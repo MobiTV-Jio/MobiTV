@@ -85,6 +85,7 @@ class SettingsActivity : Activity() {
             Cat("Remote", R.drawable.ic_phone, "Use your phone as a remote and a keyboard.") { listOf(
                 Row("Phone remote", "Navigate and type with your phone", if (RemoteHub.running) "On" else "Off", 1) { startActivity(Intent(this, RemoteActivity::class.java)) }) },
             Cat("About", R.drawable.ic_info, "Share these details if something isn’t working.") { listOfNotNull(
+                Row("Debug mode", "Turn on only if asked, while reporting an issue: sends diagnostic logs so it can be looked into remotely", "", 1, selected = Store.debugMode) { Store.debugMode = !Store.debugMode; render() },
                 Row("App version", "", "${info.versionName} (${info.versionCode})", 2),
                 Row("Check for updates", "Looks for a newer Vistaar on GitHub", updateState, 1) { checkUpdate() },
                 Row("Disclaimer", "What Vistaar is and is not", "", 1) { startActivity(Intent(this, DisclaimerActivity::class.java).putExtra("view", true)) },

@@ -82,7 +82,7 @@ class PlayerActivity : Activity() {
     private var lastId = -1L
     private var tuneAt = 0L
     private var audit = false // debug: zap through the list and log one audio line per channel (adb shell am start ... --ez audit true)
-    private val auditNext = Runnable { logAudio(); if (index + 1 < channels.size) tune(index + 1) else android.util.Log.i("Vistaar", "audio audit done") }
+    private val auditNext = Runnable { logAudio(); if (index + 1 < channels.size) tune(index + 1) else RemoteLog.i("audio audit done") }
     private var audioDone = -1L // channel whose remembered audio language has been applied
     private var program: Program? = null
     private var upcoming: Program? = null
@@ -123,7 +123,7 @@ class PlayerActivity : Activity() {
             addListener(object : Player.Listener {
                 override fun onPlayerError(e: PlaybackException) {
                     val http = e.cause as? HttpDataSource.InvalidResponseCodeException
-                    android.util.Log.e("Vistaar", "player error ${e.errorCodeName}: ${e.cause} uri=${http?.dataSpec?.uri?.let { it.host + it.path }}")
+                    RemoteLog.e("player error ${e.errorCodeName}: ${e.cause} uri=${http?.dataSpec?.uri?.let { it.host + it.path }}")
                     val replaying = replay
                     if (replaying != null) { // a catch-up stream that "resolved" OK but won't actually play: retry it, then give up on catch-up, not on live
                         if (retries++ < 2) { setMeta("Reconnecting…"); reveal(true); tuneReplay(replaying) }
@@ -138,13 +138,13 @@ class PlayerActivity : Activity() {
                 override fun onTracksChanged(tracks: androidx.media3.common.Tracks) { updateLabels(); applySavedAudio(); if (audioStatus() != "NO_AUDIO_TRACK") noAudio.visibility = View.GONE }
                 override fun onPlaybackStateChanged(s: Int) {
                     if (s == Player.STATE_READY) { Catalog.clearBad(channels[index].id); ui.removeCallbacks(audioCheck); ui.postDelayed(audioCheck, 3_000) }
-                    if (s == Player.STATE_READY && tuneAt != 0L) { android.util.Log.d("Vistaar", "first frame ready ${System.currentTimeMillis() - tuneAt} ms after tune"); tuneAt = 0L }
+                    if (s == Player.STATE_READY && tuneAt != 0L) { RemoteLog.d("first frame ready ${System.currentTimeMillis() - tuneAt} ms after tune"); tuneAt = 0L }
                 }
             })
         }
         player.addAnalyticsListener(object : AnalyticsListener {
-            override fun onAudioCodecError(t: AnalyticsListener.EventTime, e: Exception) { android.util.Log.w("Vistaar", "audio codec error on ${channels[index].name}: $e") }
-            override fun onAudioSinkError(t: AnalyticsListener.EventTime, e: Exception) { android.util.Log.w("Vistaar", "audio sink error on ${channels[index].name}: $e") }
+            override fun onAudioCodecError(t: AnalyticsListener.EventTime, e: Exception) { RemoteLog.w("audio codec error on ${channels[index].name}: $e") }
+            override fun onAudioSinkError(t: AnalyticsListener.EventTime, e: Exception) { RemoteLog.w("audio sink error on ${channels[index].name}: $e") }
         })
         audit = intent.getBooleanExtra("audit", false)
         pv = PlayerView(this).apply { useController = false; player = this@PlayerActivity.player }
@@ -436,7 +436,7 @@ class PlayerActivity : Activity() {
         val f = player.audioFormat ?: return "NO_AUDIO_OUTPUT"
         return "OK:${f.sampleMimeType}${f.codecs?.let { "/$it" } ?: ""} ${f.channelCount}ch"
     }
-    private fun logAudio() { val ch = channels[index]; android.util.Log.i("Vistaar", "audio [${index + 1}/${channels.size}] ${ch.name} (${ch.id}${if (ch.url.isNotEmpty()) ", free" else ""}) state=${player.playbackState}: ${audioStatus()}") }
+    private fun logAudio() { val ch = channels[index]; RemoteLog.i("audio [${index + 1}/${channels.size}] ${ch.name} (${ch.id}${if (ch.url.isNotEmpty()) ", free" else ""}) state=${player.playbackState}: ${audioStatus()}") }
 
     /** A few seconds after playback starts: a stream that carries no audio track at all says so, instead of just being silent. */
     private val audioCheck = Runnable { noAudio.visibility = if (player.playbackState == Player.STATE_READY && audioStatus() == "NO_AUDIO_TRACK") View.VISIBLE else View.GONE }
@@ -542,7 +542,7 @@ class PlayerActivity : Activity() {
             // Reaching here means no focused control took the key: bring the hud up and focus its controls.
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_INFO -> { showInfo(focus = true); true }
             KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> if (!barVisible) { showInfo(focus = true); true } else super.onKeyDown(code, e)
-            KeyEvent.KEYCODE_PROG_RED -> if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) { audit = true; android.util.Log.i("Vistaar", "audio audit started at ${channels[index].name}"); tune(index); true } else super.onKeyDown(code, e) // debug builds only
+            KeyEvent.KEYCODE_PROG_RED -> if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) { audit = true; RemoteLog.i("audio audit started at ${channels[index].name}"); tune(index); true } else super.onKeyDown(code, e) // debug builds only
             else -> super.onKeyDown(code, e)
         }
     }

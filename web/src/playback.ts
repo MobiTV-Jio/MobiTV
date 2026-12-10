@@ -4,6 +4,7 @@ import * as Api from './api'
 import { Epg } from './catalog'
 import { Platform } from './platform'
 import { Store } from './store'
+import { remoteLog } from './remotelog'
 import { patchXhrTimeoutEnforcement } from './xhrtimeout'
 import { LANG_CODES, type Channel, type Play, type Program } from './types'
 
@@ -114,10 +115,16 @@ export class Engine {
     // used to only forward this for free (direct-<video>-src) channels, on the assumption hls.js/dash.js always
     // report their own failures -- but a CDM-level DRM failure (e.g. an HDCP/output-restricted key status) can set
     // video.error without either library's own error event ever firing, silently freezing playback with no retry
-    video.addEventListener('error', () => { if (!this.stopping && this.ch && this.onError) this.onError('media error ' + (video.error ? video.error.code : '')) })
+    video.addEventListener('error', () => { if (!this.stopping && this.ch) this.logError('media error ' + (video.error ? video.error.code : '')) })
   }
 
   private clearWatchdog() { if (this.watchdog) { clearTimeout(this.watchdog); this.watchdog = null } }
+
+  /** Every playback error passes through here so Debug mode sees it too, without each call site remembering to log. */
+  private logError(msg: string) {
+    remoteLog('player', 'error', (this.ch ? this.ch.name + ': ' : '') + msg)
+    if (this.onError) this.onError(msg)
+  }
 
   load(ch: Channel, r: Resolved) {
     this.stop(); this.ch = ch; this.audioApplied = ''
@@ -127,8 +134,8 @@ export class Engine {
     // dash.js retries a failed MPD fetch 3 times by default (10s timeout + a short gap each = ~31s worst case), so
     // DASH channels get a longer watchdog than other streams to avoid tearing the player down before that finishes.
     this.watchdog = setTimeout(() => {
-      if (g !== this.gen || !this.onError) return
-      this.onError('Timed out waiting for playback to start')
+      if (g !== this.gen) return
+      this.logError('Timed out waiting for playback to start')
     }, r.play.dash ? 40_000 : 20_000)
     if (ch.url) { // third-party stream: the TV's own player (no CORS needed, no Jio tokens ever sent)
       v.src = r.play.url; v.play().catch(() => {}); return
@@ -177,7 +184,7 @@ export class Engine {
     })
     hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, () => { this.applyAudio(); if (this.onTracks) this.onTracks() })
     hls.on(Hls.Events.LEVEL_SWITCHED, () => { if (this.onTracks) this.onTracks() })
-    hls.on(Hls.Events.ERROR, (_e, d) => { if (d.fatal && g === this.gen && this.onError) this.onError(d.details + ((d as any).response ? ' ' + (d as any).response.code : '')) })
+    hls.on(Hls.Events.ERROR, (_e, d) => { if (d.fatal && g === this.gen) this.logError(d.details + ((d as any).response ? ' ' + (d as any).response.code : '')) })
     hls.loadSource(r.play.url); hls.attachMedia(v)
     v.play().catch(() => {})
   }
@@ -226,7 +233,7 @@ export class Engine {
             if (!res.returnValue || res.status < 200 || res.status > 299 || !res.base64) throw new Error('licence HTTP ' + (res.status || res.errorText))
             return sessionToken.session.update(b64ToBuf(res.base64))
           }).catch((e2) => {
-            if (g === this.gen && this.onError) this.onError('dash licence relay failed: ' + String((e2 as Error) && (e2 as Error).message || e2))
+            if (g === this.gen) this.logError('dash licence relay failed: ' + String((e2 as Error) && (e2 as Error).message || e2))
           })
         })
       }
@@ -254,13 +261,13 @@ export class Engine {
         // though playback is actually fine (the real licence came back through the relay). Expected and harmless
         // only when we deliberately did that; on any other codec/platform a 111 is still a real DRM setup error.
         if (relayLicense && e && e.error && e.error.code === 111) return
-        if (g === this.gen && this.onError) this.onError('dash ' + (e && e.error && (e.error.code || e.error)) + (e && e.error && e.error.message ? ' ' + e.error.message : ''))
+        if (g === this.gen) this.logError('dash ' + (e && e.error && (e.error.code || e.error)) + (e && e.error && e.error.message ? ' ' + e.error.message : ''))
       })
       player.initialize(v, r.play.url, true)
     } catch (e) {
       // dash.js assumes browser APIs an older TV webview may not have; a throw here would otherwise be an unhandled
       // rejection that never reaches onError, leaving the UI stuck on "Loading..." with no way out
-      if (g === this.gen && this.onError) this.onError('dash setup failed: ' + String((e as Error) && (e as Error).message || e))
+      if (g === this.gen) this.logError('dash setup failed: ' + String((e as Error) && (e as Error).message || e))
     }
   }
 

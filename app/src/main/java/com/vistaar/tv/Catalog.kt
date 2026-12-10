@@ -156,7 +156,7 @@ object Catalog {
         changed()
         Thread {
             try {
-                try { Api.beginSession() } catch (e: Exception) { android.util.Log.d("Vistaar", "beginsession failed: $e") }
+                try { Api.beginSession() } catch (e: Exception) { RemoteLog.d("beginsession failed: $e") }
                 val c = Api.channels()
                 save(c)
                 main.post { if (g == gen) { all = c; scan(c, g) } }
@@ -191,7 +191,7 @@ object Catalog {
                     if (Api.authFailed(e.message)) { halt(); return@execute }
                     // Some channels only answer with a programme id: retry those the old way, unless the plan itself refused it (code 3012).
                     val again = e.message?.contains("3012") != true && try { Api.streamUrl(ch, Api.nowPlaying(ch.id)); true } catch (r: Exception) { if (Api.authFailed(r.message)) { halt(); return@execute }; false }
-                    if (!again) android.util.Log.d("Vistaar", "not playable: ${ch.name} (${e.message?.take(60)})")
+                    if (!again) RemoteLog.d("not playable: ${ch.name} (${e.message?.take(60)})")
                     again
                 }
                 main.post {
@@ -201,7 +201,7 @@ object Catalog {
                     if (++done == c.size) {
                         scanning = false
                         playable.retainAll(found) // drop channels the saved list had but the rescan refused
-                        android.util.Log.d("Vistaar", "scan done: ${playable.size} of ${this.all.size} playable")
+                        RemoteLog.d("scan done: ${playable.size} of ${this.all.size} playable")
                         Store.prefs.edit().putString("ok", playable.joinToString(",")).putLong("okAt", System.currentTimeMillis()).apply()
                     }
                     changed()
