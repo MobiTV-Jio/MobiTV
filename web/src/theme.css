@@ -197,16 +197,21 @@ body.desktop [f],body.desktop .btn,body.desktop .card,body.desktop .row,body.des
 body.desktop .pill,body.desktop .circle,body.desktop .chip,body.desktop .key,body.desktop .popt,body.desktop .fcard{cursor:pointer}
 /* .tab/.cat's usual focus style grows them by a scale transform, which on a narrow sidebar (Settings' tab strip
    and category list) pokes past the panel's own edge -- an inset highlight has the same effect with no growth. */
-body.desktop .tab.focus,body.desktop .cat.focus{transform:none;box-shadow:inset 0 0 0 2px var(--accent)}
+body.desktop .tab.focus,body.desktop .cat.focus,body.desktop .sitem.focus{transform:none;box-shadow:inset 0 0 0 2px var(--accent)}
 body.desktop ::-webkit-scrollbar{width:8px;height:8px}
 body.desktop ::-webkit-scrollbar-track{background:transparent}
 body.desktop ::-webkit-scrollbar-thumb{background:rgba(255,255,255,.16);border-radius:4px}
 body.desktop ::-webkit-scrollbar-thumb:hover{background:rgba(255,255,255,.3)}
-body.desktop #app{height:auto;overflow:visible}
+/* #app's own CSS width stays the real 1920 TV canvas's -- zoom (main.ts) scales it to fill the window's full
+   width exactly. #app here is widened to a wider virtual canvas instead, so that same zoom (now against the wider
+   number) still fills the window, but renders .screen -- unwidened, still 1920, so still full TV size -- at a
+   visibly smaller fraction of it; .screen is centered in the extra width rather than left-stuck with a bare gap
+   on the right. */
+body.desktop #app{height:auto;overflow:visible;width:2560px}
 /* #app has height:auto for desktop, so it collapses to 0 (no in-flow content) while only an absolutely-positioned
    .splash is in it -- fixed instead of absolute sizes it to the viewport regardless of the (collapsed) parent. */
 body.desktop .splash{position:fixed}
-body.desktop .screen{position:relative;height:auto;min-height:1080px;overflow:visible}
+body.desktop .screen{position:relative;height:auto;min-height:1080px;overflow:visible;margin:0 auto}
 body.desktop .hscroll{position:relative;width:1920px;height:auto;overflow:visible}
 body.desktop .strip{overflow-x:auto;overflow-y:hidden;padding-bottom:16px}
 /* Home's hero + rows are absolutely positioned for the TV's fixed canvas, which collapses to 0 height in normal

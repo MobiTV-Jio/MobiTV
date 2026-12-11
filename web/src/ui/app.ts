@@ -26,6 +26,7 @@ const factories: { [n: string]: (p: any) => Screen } = {}
 let dialogEl: HTMLElement | null = null
 let dialogReturn: HTMLElement | null = null
 let deskBackBtn: HTMLElement | null = null
+const HAS_OWN_BACK = new Set<Name>(['home', 'player', 'jiotv', 'freetv', 'hd', 'favs', 'guide', 'search', 'settings', 'playlist'])
 
 export const App = {
   name: '' as Name | '', params: undefined as any, screen: null as Screen | null,
@@ -41,9 +42,9 @@ export const App = {
     this.screen = s
     host.appendChild(s.el); setRoot(s.el); setFocus(null)
     if (s.mount) s.mount()
-    // player has its own tailored back button (it returns to where it was opened from, not just Home); every
-    // other non-Home screen gets a generic one, since a mouse user has no remote/Escape "Back" key to reach for.
-    if (deskBackBtn) deskBackBtn.style.display = name !== 'home' && name !== 'player' ? '' : 'none'
+    // Every screen that already has its own way back (the header's own Home tab, or a dedicated back/Home link
+    // like Settings' or Playlist's) doesn't need the generic one too -- it would just sit on top of that one.
+    if (deskBackBtn) deskBackBtn.style.display = HAS_OWN_BACK.has(name) ? 'none' : ''
   },
 
   /** The first screen to show for the current sign-in state. */

@@ -13,10 +13,10 @@ export const focusables = (r: ParentNode = root || document): HTMLElement[] => A
 
 export function setRoot(el: HTMLElement | null) { root = el }
 
-export function setFocus(el: HTMLElement | null) {
+export function setFocus(el: HTMLElement | null, source?: 'hover') {
   if (current && current !== el) { current.classList.remove('focus'); current.dispatchEvent(new CustomEvent('vblur')) }
   current = el
-  if (el) { el.classList.add('focus'); el.dispatchEvent(new CustomEvent('vfocus')) }
+  if (el) { el.classList.add('focus'); el.dispatchEvent(new CustomEvent('vfocus', { detail: { source } })) }
 }
 export const focused = () => current
 
@@ -72,19 +72,12 @@ export function install(opts: { onBack: () => boolean; onKey?: (a: Action, e: Ke
     if (!held && !(keyHandler && keyHandler(a, e)) && current) current.click()
     held = false
   })
-  // Magic Remote pointer: hovering focuses, clicking activates (click is native). Not on desktop: some focus
-  // handlers (e.g. Settings' tabs) switch content as a side effect of focus, which a mouse shouldn't trigger
-  // just by passing over them on the way to something else -- a desktop click both focuses and activates.
+  // Magic Remote pointer: hovering focuses, clicking activates (click is native). A few 'vfocus' handlers (e.g.
+  // Settings' tabs) switch content as a side effect of becoming focused -- fine for a remote/keyboard focus move,
+  // but not for a mouse just passing over on the way to something else, so hover's vfocus carries that marker
+  // for those handlers to ignore on desktop; the visual focus highlight itself still follows the mouse everywhere.
   document.addEventListener('mouseover', (e) => {
-    if (document.body.classList.contains('desktop')) return
     const el = (e.target as HTMLElement).closest('[data-f]') as HTMLElement | null
-    if (el && el !== current && (!root || root.contains(el))) setFocus(el)
+    if (el && el !== current && (!root || root.contains(el))) setFocus(el, 'hover')
   })
-  // Desktop: focus follows the click instead (capture phase, so it lands before the element's own onclick runs --
-  // some focus handlers, like Settings' tabs, switch content as a side effect of becoming focused).
-  document.addEventListener('click', (e) => {
-    if (!document.body.classList.contains('desktop')) return
-    const el = (e.target as HTMLElement).closest('[data-f]') as HTMLElement | null
-    if (el && el !== current && (!root || root.contains(el))) setFocus(el)
-  }, true)
 }

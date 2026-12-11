@@ -90,7 +90,12 @@ export function settingsScreen(p?: { cat?: number }): Screen {
     clear(nav); nav.appendChild(h('h1', null, 'Settings'))
     cats.forEach((c, i) => {
       const it = h('div', { class: 'sitem' + (i === current ? ' on' : ''), f: true, onclick: () => { current = i; render() } }, icon(c.icon, 26), c.label, h('span', { class: 'chev' }, icon('right', 18)))
-      it.addEventListener('vfocus', () => { if (current !== i) { current = i; window.setTimeout(() => render(true), 0) } })
+      // Moving focus here (by keyboard/remote, or a desktop click) switches the panel; on desktop a mouse merely
+      // passing over it on the way elsewhere should not (its vfocus carries 'hover' for exactly this check).
+      it.addEventListener('vfocus', (e) => {
+        if ((e as CustomEvent).detail?.source === 'hover') return
+        if (current !== i) { current = i; window.setTimeout(() => render(true), 0) }
+      })
       nav.appendChild(it)
     })
     const c = cats[current]; title.textContent = c.label; intro.textContent = c.intro
