@@ -189,15 +189,17 @@ html,body{margin:0;width:1920px;height:1080px;overflow:hidden;background:var(--b
    canvas. Gated on body.desktop (set by main.ts only when Platform.isWindows) so Tizen/webOS/Android TV are untouched. */
 .list,.cats{overflow-y:auto}
 ::-webkit-scrollbar{width:0;height:0} /* TV screens: no visible scrollbar track, native scroll still works */
-body.desktop{overflow-y:auto;overflow-x:hidden;height:auto;cursor:default}
-body.desktop *{cursor:inherit}
+html:has(body.desktop){width:100%;height:auto;overflow:visible}
+body.desktop{width:100%;height:auto;overflow-y:auto;overflow-x:hidden;cursor:default;user-select:none}
+body.desktop *{cursor:inherit;user-select:inherit}
+body.desktop input,body.desktop textarea{user-select:text;cursor:text}
 body.desktop [f],body.desktop .btn,body.desktop .card,body.desktop .row,body.desktop .tab,body.desktop .cat,
 body.desktop .pill,body.desktop .circle,body.desktop .chip,body.desktop .key,body.desktop .popt,body.desktop .fcard{cursor:pointer}
 body.desktop ::-webkit-scrollbar{width:12px;height:12px}
 body.desktop ::-webkit-scrollbar-track{background:transparent}
 body.desktop ::-webkit-scrollbar-thumb{background:rgba(255,255,255,.18);border-radius:6px}
 body.desktop ::-webkit-scrollbar-thumb:hover{background:rgba(255,255,255,.3)}
-#appWrap{position:relative;width:100%}
+body.desktop #app{height:auto;overflow:visible}
 body.desktop .screen{position:relative;height:auto;min-height:1080px;overflow:visible}
 body.desktop .hscroll{position:relative;width:1920px;height:auto;overflow:visible}
 body.desktop .strip{overflow-x:auto;overflow-y:hidden;padding-bottom:16px}
@@ -205,3 +207,5 @@ body.desktop .strip{overflow-x:auto;overflow-y:hidden;padding-bottom:16px}
    flow -- put them back in flow so .hscroll (and so #app, and so the page) actually grows to the real content height. */
 body.desktop .hcol{position:relative;left:0;top:0;padding-top:0}
 body.desktop .hero{position:relative;left:0;top:0;margin:218px 0 0 96px}
+.deskback{position:absolute;left:36px;top:36px;background:rgba(7,8,10,.55);backdrop-filter:blur(6px);z-index:5}
+body.desktop .hud .close{display:none} /* .deskback replaces it with an always-visible button, not gated on the HUD's own fade/hide */

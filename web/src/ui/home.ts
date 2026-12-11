@@ -82,7 +82,7 @@ export function homeScreen(p?: { focusId?: string | number; focusRow?: number })
     setHeader(true)
   }
   function setHeader(scrolled: boolean) { header.el.style.opacity = scrolled ? '0' : '1'; header.el.style.pointerEvents = scrolled ? 'none' : '' }
-  function scrollTop() { if (Platform.isWindows) scroll.scrollTop = 0; else col.style.transform = 'translateY(0)' }
+  function scrollTop() { if (Platform.isWindows) window.scrollTo(0, 0); else col.style.transform = 'translateY(0)' }
 
   function render() {
     header.update()
@@ -110,7 +110,7 @@ export function homeScreen(p?: { focusId?: string | number; focusRow?: number })
   return {
     el,
     mount() {
-      if (Platform.isWindows) scroll.addEventListener('scroll', () => setHeader(scroll.scrollTop > 4))
+      if (Platform.isWindows) window.addEventListener('scroll', () => setHeader(window.scrollY > 4))
       Catalog.onChange = render; Catalog.start(false); render()
       // the channel may also sit in "Recently watched" (it was just played), so look in its own row first or that
       // would always win just by being searched first

@@ -56,9 +56,17 @@ export function icon(name: string, size = 24, color?: string): HTMLElement {
   return s
 }
 
-/** The "Blade V" mark: white left blade, blue right blade. */
+/** The "Blade V" mark from docs/logo.svg: white left blade, blue right blade (exact app-icon geometry). */
+let brandMarkSeq = 0
 export function brandMark(size = 40): HTMLElement {
   const s = h('span', { class: 'ic', style: { width: size + 'px', height: size + 'px' } })
-  s.innerHTML = `<svg viewBox="0 0 40 40" width="${size}" height="${size}"><path d="M2 7h8.5L21 33h-6z" fill="#f5f6f8"/><path d="M38 7h-7L21.5 33H25z" fill="#5aa9ff"/></svg>`
+  const gid = 'blade' + (brandMarkSeq++)
+  s.innerHTML = `<svg viewBox="0 0 160 160" width="${size}" height="${size}">
+    <defs><linearGradient id="${gid}" x1="0" y1="0" x2="0.4" y2="1"><stop offset="0" stop-color="#9CD0FF"/><stop offset="1" stop-color="#2F7BFF"/></linearGradient></defs>
+    <g transform="translate(24 24) scale(1.75)">
+      <path d="M6 11H19L38 53H26Z" fill="#F5F6F8" stroke="#F5F6F8" stroke-width="2" stroke-linejoin="round"/>
+      <path d="M45 11H58L40.6 47.6L34.4 33.9Z" fill="url(#${gid})" stroke="url(#${gid})" stroke-width="2" stroke-linejoin="round"/>
+    </g>
+  </svg>`
   return s
 }
