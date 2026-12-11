@@ -1,6 +1,7 @@
 import { Catalog } from '../catalog'
 import { clear, h, icon } from '../dom'
 import { focused, focusFirst, setFocus } from '../nav/focus'
+import { Platform } from '../platform'
 import { Engine, resolve, resolveCatchup, type Resolved } from '../playback'
 import { Store } from '../store'
 import type { Channel, Program } from '../types'
@@ -212,7 +213,12 @@ export function playerScreen(p: Params): Screen {
 
   return {
     el,
-    mount() { video.style.objectFit = ASPECTS[aspect][0] },
+    mount() {
+      video.style.objectFit = ASPECTS[aspect][0]
+      // The HUD (with the "Back to channels" button) only shows on a remote key press; a mouse has no such thing,
+      // so without this a desktop viewer has no way back out of a playing channel at all.
+      if (Platform.isWindows) { el.addEventListener('mousemove', () => reveal(false)); el.addEventListener('click', () => { if (!hudOn()) showInfo(true) }) }
+    },
     unmount() { gen++; engine.stop(); clearTimeout(hideTimer); clearInterval(tickTimer) },
     onBack() {
       if (panelOpen) { closePanel(); return true }

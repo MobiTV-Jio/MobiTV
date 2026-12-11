@@ -51,10 +51,29 @@ installCrashHandler()
 Platform.init()
 App.start()
 
-// Fit the 1920x1080 canvas to the window (a no-op on a 1080p TV; handy when testing on a PC).
-function fit() {
+if (Platform.isWindows) {
+  // A real desktop window: scale the 1920-wide canvas to the window's width (so it actually responds to resizing,
+  // instead of being letterboxed to a fixed aspect ratio) and let the page scroll natively for whatever the current
+  // screen's real content height turns out to be -- see the "body.desktop" rules in theme.css for the matching
+  // scrollbar/cursor/overflow changes. ResizeObserver reports #app's true, untransformed box size, so multiplying
+  // by k gives the wrapper the right visual height to scroll to the actual bottom of the (visually scaled) content.
+  document.body.classList.add('desktop')
   const app = document.getElementById('app')!
-  const k = Math.min(window.innerWidth / 1920, window.innerHeight / 1080)
-  app.style.transformOrigin = '0 0'; app.style.transform = k === 1 ? '' : 'scale(' + k + ')'
+  const wrap = document.createElement('div'); wrap.id = 'appWrap'
+  app.parentElement!.insertBefore(wrap, app); wrap.appendChild(app)
+  const sync = () => {
+    const k = window.innerWidth / 1920
+    app.style.transformOrigin = '0 0'; app.style.transform = 'scale(' + k + ')'
+    wrap.style.height = (app.scrollHeight * k) + 'px'
+  }
+  new ResizeObserver(sync).observe(app)
+  sync(); window.addEventListener('resize', sync)
+} else {
+  // Fit the 1920x1080 canvas to the window (a no-op on a 1080p TV; handy when testing on a PC).
+  const fit = () => {
+    const app = document.getElementById('app')!
+    const k = Math.min(window.innerWidth / 1920, window.innerHeight / 1080)
+    app.style.transformOrigin = '0 0'; app.style.transform = k === 1 ? '' : 'scale(' + k + ')'
+  }
+  fit(); window.addEventListener('resize', fit)
 }
-fit(); window.addEventListener('resize', fit)

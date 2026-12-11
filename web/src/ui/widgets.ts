@@ -55,6 +55,9 @@ export class VList<T> {
   constructor(private o: { rowH: number; render: (item: T, i: number) => HTMLElement; onFocus?: (item: T, i: number) => void; onOpen: (item: T, i: number) => void; onHold?: (item: T, i: number) => void }) {
     this.inner = h('div', { class: 'inner' })
     this.el = h('div', { class: 'list' }, this.inner)
+    // Virtualization follows the real scrollbar (mouse wheel/drag), not just D-pad focus moves, so a mouse user can
+    // scroll ahead to see what's further down without changing the selection -- same as any website list.
+    this.el.addEventListener('scroll', () => { this.offset = this.el.scrollTop; this.draw() })
   }
   private get viewH() { return this.el.clientHeight || 760 }
 
@@ -76,7 +79,7 @@ export class VList<T> {
     if (top < this.offset) this.offset = top
     if (bottom > this.offset + this.viewH) this.offset = bottom - this.viewH
     this.offset = Math.max(0, Math.min(this.offset, Math.max(0, this.items.length * this.o.rowH - this.viewH)))
-    this.inner.style.transform = `translateY(${-this.offset}px)`
+    this.el.scrollTop = this.offset
   }
 
   private draw() {

@@ -184,3 +184,24 @@ html,body{margin:0;width:1920px;height:1080px;overflow:hidden;background:var(--b
 .dlg.menu{width:640px;padding:36px 40px;display:flex;flex-direction:column}.mhead{display:flex;align-items:center;font-size:30px;font-weight:600;margin-bottom:28px}.mhead .logo{width:72px;height:72px;margin-right:20px}.menu .mrow{flex:none;width:100%;box-sizing:border-box;height:72px;margin:12px 0 0;justify-content:flex-start;padding:0 28px;font-size:24px;font-weight:600}.menu .mrow.bad:not(.focus){color:#ff6b6b}
 .rbox{position:absolute;left:460px;top:130px;width:1000px}.rbox h1{font-size:48px;font-weight:600;margin:0}.rorig{font-size:22px;color:var(--muted);margin:8px 0 24px}.rfield{height:96px;line-height:92px;padding:0 28px;border-radius:20px;background:var(--surface);border:2px solid rgba(90,169,255,.6);font-size:34px;font-weight:600;white-space:nowrap;overflow:hidden;margin-bottom:16px}.rbtns{display:flex;margin-top:12px}.rbtns .bigbtn{flex:1;margin:0 0 0 16px}.rbtns .bigbtn:first-child{margin-left:0}
 .srow .tick{margin-left:14px;color:var(--accent);display:flex}.srow .tick.off{visibility:hidden}.srow.focus .tick{color:var(--accent-dk)}
+
+/* Desktop (Windows/Electron): real scrolling and a mouse cursor instead of the TV's fixed, remote-driven 1920x1080
+   canvas. Gated on body.desktop (set by main.ts only when Platform.isWindows) so Tizen/webOS/Android TV are untouched. */
+.list,.cats{overflow-y:auto}
+::-webkit-scrollbar{width:0;height:0} /* TV screens: no visible scrollbar track, native scroll still works */
+body.desktop{overflow-y:auto;overflow-x:hidden;height:auto;cursor:default}
+body.desktop *{cursor:inherit}
+body.desktop [f],body.desktop .btn,body.desktop .card,body.desktop .row,body.desktop .tab,body.desktop .cat,
+body.desktop .pill,body.desktop .circle,body.desktop .chip,body.desktop .key,body.desktop .popt,body.desktop .fcard{cursor:pointer}
+body.desktop ::-webkit-scrollbar{width:12px;height:12px}
+body.desktop ::-webkit-scrollbar-track{background:transparent}
+body.desktop ::-webkit-scrollbar-thumb{background:rgba(255,255,255,.18);border-radius:6px}
+body.desktop ::-webkit-scrollbar-thumb:hover{background:rgba(255,255,255,.3)}
+#appWrap{position:relative;width:100%}
+body.desktop .screen{position:relative;height:auto;min-height:1080px;overflow:visible}
+body.desktop .hscroll{position:relative;width:1920px;height:auto;overflow:visible}
+body.desktop .strip{overflow-x:auto;overflow-y:hidden;padding-bottom:16px}
+/* Home's hero + rows are absolutely positioned for the TV's fixed canvas, which collapses to 0 height in normal
+   flow -- put them back in flow so .hscroll (and so #app, and so the page) actually grows to the real content height. */
+body.desktop .hcol{position:relative;left:0;top:0;padding-top:0}
+body.desktop .hero{position:relative;left:0;top:0;margin:218px 0 0 96px}
