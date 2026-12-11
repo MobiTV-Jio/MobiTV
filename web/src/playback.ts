@@ -5,6 +5,7 @@ import { Epg } from './catalog'
 import { Platform } from './platform'
 import { Store } from './store'
 import { remoteLog } from './remotelog'
+import { StallWatchdog } from './stallwatchdog'
 import { patchXhrTimeoutEnforcement } from './xhrtimeout'
 import { LANG_CODES, type Channel, type Play, type Program } from './types'
 
@@ -107,18 +108,24 @@ export class Engine {
   onError: ((msg: string) => void) | null = null
   onTracks: (() => void) | null = null
   private audioApplied = ''
-  private watchdog: ReturnType<typeof setTimeout> | null = null
+  // Polls the element directly instead of trusting hls.js/dash.js to report trouble -- our CDN/Widevine hangs on
+  // webOS have repeatedly turned out to be cases where neither library ever fires an error/timeout event at all.
+  // Covers both a stream that never starts and one that silently freezes after playing fine for a while, which the
+  // single startup-only setTimeout this replaced had no way to catch.
+  private readonly watchdog: StallWatchdog
   private stopping = false
 
   constructor(public video: HTMLVideoElement, private preview = false) {
-    video.addEventListener('playing', () => { this.clearWatchdog(); if (this.onFirstFrame) this.onFirstFrame() })
+    this.watchdog = new StallWatchdog({
+      probe: () => ({ currentTime: video.currentTime, readyState: video.readyState, networkState: video.networkState, paused: video.paused, seeking: video.seeking }),
+      onStalled: (reason) => this.logError(reason === 'timeout' ? 'Timed out waiting for playback to start' : 'Playback stalled'),
+    })
+    video.addEventListener('playing', () => { if (this.onFirstFrame) this.onFirstFrame() })
     // used to only forward this for free (direct-<video>-src) channels, on the assumption hls.js/dash.js always
     // report their own failures -- but a CDM-level DRM failure (e.g. an HDCP/output-restricted key status) can set
     // video.error without either library's own error event ever firing, silently freezing playback with no retry
     video.addEventListener('error', () => { if (!this.stopping && this.ch) this.logError('media error ' + (video.error ? video.error.code : '')) })
   }
-
-  private clearWatchdog() { if (this.watchdog) { clearTimeout(this.watchdog); this.watchdog = null } }
 
   /** Every playback error passes through here so Debug mode sees it too, without each call site remembering to log. */
   private logError(msg: string) {
@@ -132,11 +139,9 @@ export class Engine {
     const v = this.video
     v.muted = this.preview
     // dash.js retries a failed MPD fetch 3 times by default (10s timeout + a short gap each = ~31s worst case), so
-    // DASH channels get a longer watchdog than other streams to avoid tearing the player down before that finishes.
-    this.watchdog = setTimeout(() => {
-      if (g !== this.gen) return
-      this.logError('Timed out waiting for playback to start')
-    }, r.play.dash ? 40_000 : 20_000)
+    // DASH channels get a longer startup budget than other streams to avoid tearing the player down before that
+    // finishes.
+    this.watchdog.start(r.play.dash ? 40_000 : 20_000)
     if (ch.url) { // third-party stream: no CORS needed, no Jio tokens ever sent
       // Chromium (desktop, Electron, and most TV WebKit builds) has no native HLS support in <video src>, so an
       // .m3u8 free-channel URL silently fails there (FFmpegDemuxer: open context failed) even though the exact
@@ -305,7 +310,7 @@ export class Engine {
 
   stop() {
     this.gen++
-    this.clearWatchdog()
+    this.watchdog.stop()
     if (this.hls) { try { this.hls.destroy() } catch { /* ignore */ } this.hls = null }
     if (this.dash) { try { this.dash.destroy() } catch { /* ignore */ } this.dash = null }
     this.stopping = true
