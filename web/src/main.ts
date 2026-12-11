@@ -62,7 +62,14 @@ if (Platform.isWindows) {
   // oversized. Zooming against a wider virtual canvas (2560 instead of 1920) renders everything at 1920/2560 = 75%
   // of that TV size for the same window width, without touching any individual screen's layout.
   const DESKTOP_CANVAS = 2560
-  const sync = () => { (app.style as any).zoom = window.innerWidth / DESKTOP_CANVAS }
+  // The persistent sidebar (app.ts) is native-sized, outside this zoom -- .screen shifts right by this much,
+  // expressed back in the canvas's own (pre-zoom) units, to clear it on every screen that shows it.
+  const SIDEBAR_W = 260
+  const sync = () => {
+    const zoom = window.innerWidth / DESKTOP_CANVAS
+    ;(app.style as any).zoom = zoom
+    document.documentElement.style.setProperty('--sidebar-pad', (SIDEBAR_W / zoom) + 'px')
+  }
   sync(); window.addEventListener('resize', sync)
 } else {
   // Fit the 1920x1080 canvas to the window (a no-op on a 1080p TV; handy when testing on a PC).

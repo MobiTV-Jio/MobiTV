@@ -163,12 +163,15 @@ html,body{margin:0;width:1920px;height:1080px;overflow:hidden;background:var(--b
 .sname{position:relative;margin-top:36px;font-size:112px;line-height:130px;font-weight:700;letter-spacing:-.025em;padding:0 12px;color:var(--text);background:linear-gradient(100deg,var(--text) 42%,#8cc4ff 50%,var(--text) 58%) 100% 0/300% 100% no-repeat;-webkit-background-clip:text;-webkit-text-fill-color:transparent;animation:sword .8s cubic-bezier(.2,.9,.3,1) .35s both,sshine 1.1s cubic-bezier(.4,0,.2,1) 1.15s forwards}
 .sload{position:absolute;left:50%;bottom:180px;width:240px;height:4px;margin-left:-120px;border-radius:2px;background:rgba(255,255,255,.14)}
 .sfill{height:4px;border-radius:2px;background:var(--accent);box-shadow:0 0 14px 2px rgba(140,196,255,.55);animation:sfill 2.1s cubic-bezier(.4,0,.2,1) .3s both}
+/* The maker's wordmark, below the loading bar -- fades in last, same as the native splash screens. */
+.smaker{position:absolute;left:50%;bottom:72px;transform:translateX(-50%);opacity:0;animation:smaker .6s ease .6s both}
 @keyframes shalo{from{opacity:0;transform:scale(.6)}to{opacity:1;transform:scale(1.1)}}
 @keyframes smark{from{opacity:0;transform:scale(.84)}to{opacity:1;transform:none}}
 @keyframes sword{from{opacity:0;transform:translateY(18px);letter-spacing:.05em}to{opacity:1;transform:none;letter-spacing:-.025em}}
 @keyframes sshine{from{background-position:100% 0}to{background-position:0 0}}
 @keyframes sfill{from{width:0}to{width:100%}}
-@media (prefers-reduced-motion:reduce){.shalo,.smark,.sname,.sfill{animation-duration:.01s;animation-delay:0s}}
+@keyframes smaker{from{opacity:0}to{opacity:1}}
+@media (prefers-reduced-motion:reduce){.shalo,.smark,.sname,.sfill,.smaker{animation-duration:.01s;animation-delay:0s}}
 .lleft.disc{width:1180px;top:220px}.lleft.disc .lead{width:1180px;font-size:30px;line-height:1.4;margin-top:36px}.dbtns{display:flex;gap:16px;margin-top:56px}.dbtns .dbtn{margin-top:0;height:84px;padding:0 44px}
 .moving,.moving.focus,.pill.on.moving,.cat.on.moving,.pill.on.focus.moving,.cat.on.focus.moving{background:var(--accent);color:var(--ink);outline:3px solid var(--text);outline-offset:2px}
 .cat.moving .n{font-size:0}.cat.moving .n::before{content:"▲▼";font-size:18px}
@@ -193,7 +196,7 @@ html:has(body.desktop){width:100%;height:auto;overflow:visible}
 body.desktop{width:100%;height:auto;overflow-y:auto;overflow-x:hidden;cursor:default;user-select:none}
 body.desktop *{cursor:inherit;user-select:inherit}
 body.desktop input,body.desktop textarea{user-select:text;cursor:text}
-body.desktop [f],body.desktop .btn,body.desktop .card,body.desktop .row,body.desktop .tab,body.desktop .cat,
+body.desktop [data-f],body.desktop .btn,body.desktop .card,body.desktop .row,body.desktop .tab,body.desktop .cat,
 body.desktop .pill,body.desktop .circle,body.desktop .chip,body.desktop .key,body.desktop .popt,body.desktop .fcard{cursor:pointer}
 /* .tab/.cat's usual focus style grows them by a scale transform, which on a narrow sidebar (Settings' tab strip
    and category list) pokes past the panel's own edge -- an inset highlight has the same effect with no growth. */
@@ -223,3 +226,21 @@ body.desktop .hero{position:relative;left:0;top:0;margin:0 0 0 96px}
 .deskback-global{position:fixed;left:24px;top:20px;z-index:1000;height:44px;font-size:16px;padding:0 18px}
 .deskback-global .ic{width:18px;height:18px;margin-right:8px}
 body.desktop .hud .close{display:none} /* .deskback replaces it with an always-visible button, not gated on the HUD's own fade/hide */
+
+/* Desktop sidebar (app.ts): a persistent left nav, appended to <body> outside the zoomed #app -- like
+   .deskback-global, it renders at a real, native (unscaled) size regardless of window width. The sidebar
+   replaces the in-screen header's own tabs/brand on desktop; .screen shifts right by --sidebar-pad (set in
+   main.ts, in the canvas's own pre-zoom units) on every screen that shows it, to clear it. */
+body.desktop .header .nav,body.desktop .header .brand{display:none}
+.sidebar{display:none;position:fixed;left:0;top:0;bottom:0;width:260px;z-index:900;background:var(--surface2);flex-direction:column;padding:20px 0;overflow-y:auto}
+body.sidebar-on .sidebar{display:flex}
+body.sidebar-on.desktop .screen{left:var(--sidebar-pad,0px)}
+.sb-brand{display:flex;align-items:center;gap:12px;padding:0 20px 20px;font-size:20px;font-weight:600;flex:none}
+.sb-nav{display:flex;flex-direction:column;padding:0 12px;gap:2px;flex:none}
+.sb-item,.sb-pin,.sb-settings{display:flex;align-items:center;gap:14px;height:44px;padding:0 12px;border-radius:10px;font-size:15px;font-weight:500;color:var(--muted)}
+.sb-item.on,.sb-item.focus,.sb-pin.focus,.sb-settings.focus{background:var(--sel);color:var(--text)}
+.sb-label{margin:20px 20px 8px;font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--dim);flex:none}
+.sb-pins{display:flex;flex-direction:column;padding:0 12px;gap:2px;overflow-y:auto;min-height:0}
+.sb-pin{font-size:14px;color:var(--text2)}
+.sb-pin-name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sb-settings{margin:12px 8px 0;flex:none}
