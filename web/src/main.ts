@@ -58,7 +58,11 @@ if (Platform.isWindows) {
   // theme.css for the matching scrollbar/cursor/overflow changes.
   document.body.classList.add('desktop')
   const app = document.getElementById('app')!
-  const sync = () => { (app.style as any).zoom = window.innerWidth / 1920 }
+  // The UI is drawn for a 1920px-wide TV viewed from across a room; mapped 1:1 onto a desktop window it reads as
+  // oversized. Zooming against a wider virtual canvas (2560 instead of 1920) renders everything at 1920/2560 = 75%
+  // of that TV size for the same window width, without touching any individual screen's layout.
+  const DESKTOP_CANVAS = 2560
+  const sync = () => { (app.style as any).zoom = window.innerWidth / DESKTOP_CANVAS }
   sync(); window.addEventListener('resize', sync)
 } else {
   // Fit the 1920x1080 canvas to the window (a no-op on a 1080p TV; handy when testing on a PC).

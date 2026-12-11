@@ -23,7 +23,10 @@ export function homeScreen(p?: { focusId?: string | number; focusRow?: number })
   const shade2 = h('div', { class: 'homebg', style: { background: 'linear-gradient(180deg,rgba(7,8,10,.55),rgba(7,8,10,0) 25%,rgba(7,8,10,0) 60%,#07080a)' } })
   const hero = h('div', { class: 'hero' })
   const rows = h('div', Platform.isWindows ? { style: { width: '1920px', marginTop: '40px' } } : { style: { position: 'absolute', left: '0', top: '790px', width: '1920px' } })
-  const col = h('div', { class: 'hcol', style: { paddingTop: '0' } }, hero, rows)
+  // TV: hero/rows are absolutely positioned, so .hcol's own CSS padding-top (218px, for the desktop flow layout
+  // below) would just add unwanted empty space above them -- cancel it inline. Desktop needs that padding (it's
+  // what pushes the hero down in normal flow), so leave the inline style unset and let the CSS rule apply.
+  const col = h('div', Platform.isWindows ? { class: 'hcol' } : { class: 'hcol', style: { paddingTop: '0' } }, hero, rows)
   const scroll = h('div', { class: 'hscroll' }, col)
   const loading = h('div', { class: 'empty', style: { left: '96px', top: '260px', fontSize: '28px' } }, 'Loading your channels…')
   const el = h('div', { class: 'screen' }, backdrop, shade1, shade2, scroll, loading, header.el)

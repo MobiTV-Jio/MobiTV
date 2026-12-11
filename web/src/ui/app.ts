@@ -25,6 +25,7 @@ export interface Screen {
 const factories: { [n: string]: (p: any) => Screen } = {}
 let dialogEl: HTMLElement | null = null
 let dialogReturn: HTMLElement | null = null
+let deskBackBtn: HTMLElement | null = null
 
 export const App = {
   name: '' as Name | '', params: undefined as any, screen: null as Screen | null,
@@ -40,6 +41,9 @@ export const App = {
     this.screen = s
     host.appendChild(s.el); setRoot(s.el); setFocus(null)
     if (s.mount) s.mount()
+    // player has its own tailored back button (it returns to where it was opened from, not just Home); every
+    // other non-Home screen gets a generic one, since a mouse user has no remote/Escape "Back" key to reach for.
+    if (deskBackBtn) deskBackBtn.style.display = name !== 'home' && name !== 'player' ? '' : 'none'
   },
 
   /** The first screen to show for the current sign-in state. */
@@ -51,17 +55,23 @@ export const App = {
     else this.go(launch ? startTab() : 'home')
   },
 
+  back() {
+    if (dialogEl) { closeDialog(); return }
+    const s = this.screen
+    if (s && s.onBack && s.onBack()) return
+    if (this.name === 'home') exitDialog(); else if (this.name !== 'login') this.go('home')
+  },
+
   start() {
     install({
-      onBack: () => {
-        if (dialogEl) { closeDialog(); return true }
-        const s = this.screen
-        if (s && s.onBack && s.onBack()) return true
-        if (this.name === 'home') exitDialog(); else if (this.name !== 'login') this.go('home')
-        return true
-      },
+      onBack: () => { this.back(); return true },
       onKey: (a, e) => (dialogEl ? false : !!(this.screen && this.screen.onKey && this.screen.onKey(a, e))),
     })
+    if (Platform.isWindows) {
+      deskBackBtn = h('div', { class: 'btn small deskback deskback-global', f: true, onclick: () => this.back() }, icon('left', 22), 'Back')
+      deskBackBtn.style.display = 'none'
+      document.body.appendChild(deskBackBtn)
+    }
     splash(() => this.home(true))
   },
 }
