@@ -2,6 +2,25 @@
 
 All notable changes to Vistaar. Versions are the app's `versionName`; dates are when the build was made.
 
+## [0.5] - 2026-12-12 (Android 0.5, build 5) / webOS 0.5.0
+
+### Added
+- **Catch-up / replay** (webOS, Tizen): open a past programme from the Guide and watch it from the start, matching what Android already did. A confirm dialog guards against losing your place if you change channel mid-replay.
+- **DASH + Widevine playback** (webOS, Tizen): channels Jio has moved off AES-128 HLS (the Star network and others) now play, through a Shaka Player-based DASH path and a native relay that signs the Widevine licence request the same way Android does.
+- **Quality menu on Jio channels** (webOS, Tizen): the resolution picker, until now only on free HLS channels, lists DASH variants too.
+- **Debug mode** (Settings, opt-in): ships diagnostic logs to help diagnose a playback issue remotely. Off by default.
+
+### Changed
+- **Free TV streams** (webOS, Tizen) now play through hls.js instead of the native `<video>` element, fixing channels that silently failed to start.
+- **Back-navigation remembers where you were** (Android, webOS, Tizen): leaving the player returns focus to the channel you were actually on, including one you zapped to with Up/Down, not just the one you opened, across Jio TV, Free TV, HD, Favourites, Home and the Guide.
+- Settings rows and channel-list rows (webOS, Tizen) are no longer clipped at the edges when focused.
+- The focus engine (webOS, Tizen) dropped a per-keypress style check that cost more than it was worth, aimed at the remote feeling less laggy on slower TVs.
+
+### Fixed
+- Channels stuck on a frozen "Loading" thumbnail with no audio after the DASH/Shaka switch (a missing autoplay call).
+- "Movies Now HD" and other channels on `videograph.ai` failing licence relay with "host not allowed".
+- Noisy, benign "play() request interrupted" errors flooding the diagnostic log.
+
 ## [0.4] - 2026-11-26 (Android 0.4, build 4) / webOS 0.4.0
 
 Android, webOS and Samsung Tizen share the Guide, Favourites, splash and disclaimer, guide-first Up/Down and in-list zapping. The phone remote is Android only (a TV web app cannot run a server).

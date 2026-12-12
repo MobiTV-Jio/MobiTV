@@ -493,6 +493,13 @@ class PlayerActivity : Activity() {
         }
     }
 
+    // Every exit path (back, "Back to channels", an error screen) ends here, so the caller's list can focus
+    // whichever channel was actually left on -- the zapped-to one, not just the one originally tapped to get in.
+    override fun finish() {
+        if (index in channels.indices) setResult(RESULT_OK, Intent().putExtra("id", channels[index].id))
+        super.finish()
+    }
+
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         when {

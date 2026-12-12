@@ -6,7 +6,7 @@
 
 **Jio TV and free live channels on your TV, built for the remote.**
 
-[![Version](https://img.shields.io/badge/version-0.4-5aa9ff?style=flat-square)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.5-5aa9ff?style=flat-square)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](LICENSE)
 [![Android TV](https://img.shields.io/badge/Android%20TV-6.0%2B-3ddc84?style=flat-square&logo=android&logoColor=white)](#android-tv--google-tv)
 [![LG webOS](https://img.shields.io/badge/LG%20webOS-5%2B%20beta-a50034?style=flat-square)](#lg-webos-beta)
@@ -76,7 +76,7 @@ Apps2Samsung is a separate project, not made or checked by Vistaar. Jio's encryp
 - **Free TV** from the community [iptv-org](https://github.com/iptv-org/iptv) playlist, with no sign-in. You can switch to another country or your own M3U link.
 - **Jio TV** with your own account: only the channels your plan includes, browsed by genre or language.
 - **Home made for you**: recently watched, favourites, then rows for the categories you pick.
-- **Programme guide** as a time grid, for Jio channels.
+- **Programme guide** as a time grid, for Jio channels, with catch-up: open a past programme and watch it from the start.
 - **Favourites** as large logo cards that you can reorder and rename, plus **Search** and an **HD** tab.
 - **Your layout**: hold OK to rearrange the top tabs and categories, and choose the tab the app opens on (Settings, Startup).
 - **Player** with a guide overlay, quality, audio track and aspect controls.

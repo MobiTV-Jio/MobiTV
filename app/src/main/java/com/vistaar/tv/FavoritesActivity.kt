@@ -18,7 +18,7 @@ import androidx.recyclerview.widget.RecyclerView
 
 /** Favourites: a grid of large logo cards. OK watches; holding OK offers Move, Rename and Remove. */
 class FavoritesActivity : Activity() {
-    private companion object { const val COLUMNS = 6 }
+    private companion object { const val COLUMNS = 6; const val REQ_PLAY = 1 }
 
     private lateinit var header: Header
     private lateinit var grid: RecyclerView
@@ -102,7 +102,13 @@ class FavoritesActivity : Activity() {
         grid.post { grid.findViewHolderForAdapterPosition(to)?.itemView?.requestFocus(); mover.lift() }
     }
 
-    private fun play(ch: Channel) { startActivity(Intent(this, PlayerActivity::class.java).putExtra("id", ch.id).putExtra("ids", items.map { it.id }.toLongArray())) }
+    private fun play(ch: Channel) { startActivityForResult(Intent(this, PlayerActivity::class.java).putExtra("id", ch.id).putExtra("ids", items.map { it.id }.toLongArray()), REQ_PLAY) }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(req: Int, res: Int, data: Intent?) {
+        super.onActivityResult(req, res, data)
+        if (req == REQ_PLAY) data?.getLongExtra("id", -1)?.let { if (it >= 0) items.indexOfFirst { c -> c.id == it }.let { pos -> if (pos >= 0) focusCard(pos) } }
+    }
 
     /** The hold-OK menu for one card. */
     private fun options(pos: Int) {

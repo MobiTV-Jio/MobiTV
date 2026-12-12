@@ -71,6 +71,10 @@ internal fun View.clipRound(r: Int) {
 
 internal fun ViewGroup.noClip() { clipChildren = false; clipToPadding = false }
 
+/** Focuses the row at [pos] once this pass's layout has placed it -- for jumping focus to a channel just
+    returned from (possibly zapped to) in the player, where the row isn't necessarily the one last focused. */
+internal fun RecyclerView.focusPosition(pos: Int) { if (pos >= 0) post { findViewHolderForAdapterPosition(pos)?.itemView?.requestFocus() } }
+
 internal val clockFmt = SimpleDateFormat("h:mm a", Locale.getDefault())
 internal fun fmt(t: Long): String = clockFmt.format(t)
 

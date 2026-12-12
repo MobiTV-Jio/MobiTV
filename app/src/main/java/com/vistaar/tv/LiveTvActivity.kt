@@ -21,6 +21,7 @@ import androidx.recyclerview.widget.RecyclerView
 
 /** Jio TV: categories (genre or language)  | channel list | preview of the focused channel. */
 class LiveTvActivity : Activity() {
+    private companion object { const val REQ_PLAY = 1 }
     private data class Cat(val lang: Int, val label: String, val count: Int) // lang -1 = all
 
     private lateinit var header: Header
@@ -141,7 +142,13 @@ class LiveTvActivity : Activity() {
 
     override fun onPause() { super.onPause(); Catalog.onChange = null; pp.release() }
 
-    private fun play(ch: Channel) { startActivity(Intent(this, PlayerActivity::class.java).putExtra("id", ch.id).putExtra("ids", channels.map { it.id }.toLongArray())) }
+    private fun play(ch: Channel) { startActivityForResult(Intent(this, PlayerActivity::class.java).putExtra("id", ch.id).putExtra("ids", channels.map { it.id }.toLongArray()), REQ_PLAY) }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(req: Int, res: Int, data: Intent?) {
+        super.onActivityResult(req, res, data)
+        if (req == REQ_PLAY) data?.getLongExtra("id", -1)?.let { if (it >= 0) chList.focusPosition(channels.indexOfFirst { c -> c.id == it }) }
+    }
 
     private fun refresh() {
         header.update()

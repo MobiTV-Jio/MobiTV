@@ -29,6 +29,7 @@ class GuideActivity : Activity() {
         const val DAYS = 7
         const val ROW_H = 88
         const val STEP_MS = Timeline.STEP_MIN * 60_000L
+        const val REQ_PLAY = 1
     }
 
     /** A programme block in a row; [p] is null for the "no schedule" placeholder that keeps the row focusable. */
@@ -170,7 +171,13 @@ class GuideActivity : Activity() {
         }
     }
 
-    private fun play(ch: Channel) { startActivity(Intent(this, PlayerActivity::class.java).putExtra("id", ch.id)) }
+    private fun play(ch: Channel) { startActivityForResult(Intent(this, PlayerActivity::class.java).putExtra("id", ch.id), REQ_PLAY) }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(req: Int, res: Int, data: Intent?) {
+        super.onActivityResult(req, res, data)
+        if (req == REQ_PLAY) data?.getLongExtra("id", -1)?.let { if (it >= 0) channels.indexOfFirst { c -> c.id == it }.let { pos -> if (pos >= 0) focusRow(pos, System.currentTimeMillis()) } }
+    }
 
     // ---------------------------------------------------------------- time bar and window
 
