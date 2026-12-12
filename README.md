@@ -25,7 +25,7 @@ Vistaar is an **unofficial, independent client**. You can use the free channels 
 | **Android TV / Google TV** | **[Vistaar-0.5-debug.apk](https://github.com/fortysev-en/vistaar/raw/v0.5/releases/Vistaar-0.5-debug.apk)** |
 | **LG webOS** (Windows installer) | **[Vistaar-webOS-Installer-0.5.0.zip](https://github.com/fortysev-en/vistaar/raw/v0.5/releases/Vistaar-webOS-Installer-0.5.0.zip)** |
 | **LG webOS** (app only) | [Vistaar-webOS-0.5.0.ipk](https://github.com/fortysev-en/vistaar/raw/v0.5/releases/Vistaar-webOS-0.5.0.ipk) |
-| **Samsung Tizen** | **[Vistaar-Tizen-0.4.0.wgt](https://github.com/fortysev-en/vistaar/raw/v0.4/releases/Vistaar-Tizen-0.4.0.wgt)** (0.4.0 -- 0.5.0 is built but not yet signed) |
+| **Samsung Tizen** | **[Vistaar-Tizen-0.5.0-unsigned.wgt](https://github.com/fortysev-en/vistaar/raw/v0.5/releases/Vistaar-Tizen-0.5.0-unsigned.wgt)** |
 
 <details>
 <summary>SHA-256 checksums</summary>
@@ -35,7 +35,7 @@ Vistaar is an **unofficial, independent client**. You can use the free channels 
 | `Vistaar-0.5-debug.apk` | `067277EC409572A965C4C9B773DD32263BC8BE89BAB46C3457971A251BBDFC03` |
 | `Vistaar-webOS-Installer-0.5.0.zip` | `DEE11FA27DF5F6EB135610A4C549D6BD8A9B31030F426101915C90C56C17AA9E` |
 | `Vistaar-webOS-0.5.0.ipk` | `5E0DDF4C6E897D4CB97A091399F3DA41F826C46EA421551FA94A102FD62137AC` |
-| `Vistaar-Tizen-0.4.0.wgt` | `6453C2CBE8AA4185F443044B2F8A8633E4ED806175232612C5CD1A9EB9C4AF3B` |
+| `Vistaar-Tizen-0.5.0-unsigned.wgt` | `89999786933B3CB07C5B26872CA236A7A33730EBC98DA9FAF7D666CEE4FEB827` |
 
 </details>
 
