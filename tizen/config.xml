@@ -1,13 +1,22 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets" id="https://fortyseven.dev/vistaar" version="0.4.0" viewmodes="maximized">
+<widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets" id="https://fortyseven.dev/vistaar" version="0.5.0" viewmodes="maximized">
   <tizen:application id="FtySvnVstr.Vistaar" package="FtySvnVstr" required_version="5.5"/>
   <content src="index.html"/>
   <feature name="http://tizen.org/feature/screen.size.all"/>
+  <feature name="http://tizen.org/feature/web.service"/>
   <icon src="icon.png"/>
   <name>Vistaar</name>
   <tizen:profile name="tv"/>
   <tizen:privilege name="http://tizen.org/privilege/internet"/>
   <tizen:privilege name="http://tizen.org/privilege/tv.inputdevice"/>
+  <tizen:privilege name="http://tizen.org/privilege/application.launch"/>
   <access origin="*" subdomains="true"/>
   <tizen:setting screen-orientation="landscape" context-menu="disable" background-support="disable" encryption="disable" install-location="auto" hwkey-event="enable"/>
+  <!-- Relays the Widevine licence request outside the webview's browser sandbox, see service/index.js. Same
+       package ID as the UI app, different application ID, per Tizen's web-service model. -->
+  <tizen:service id="FtySvnVstr.LicenseRelay">
+    <tizen:content src="service/index.js"/>
+    <tizen:name>Vistaar Licence Relay</tizen:name>
+    <tizen:category name="http://tizen.org/category/service"/>
+  </tizen:service>
 </widget>

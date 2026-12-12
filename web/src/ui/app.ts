@@ -1,10 +1,12 @@
 import { beginMove, Order } from './reorder'
 import { Catalog } from '../catalog'
-import { clear, h, icon, brandMark } from '../dom'
+import { clear, h, icon, brandMark, fortySevenMark } from '../dom'
 import { focusFirst, focused, install, setFocus, setRoot } from '../nav/focus'
 import type { Action } from '../nav/keys'
 import { Platform } from '../platform'
 import { Store } from '../store'
+import { Session } from '../api'
+import { logoBox } from './widgets'
 
 /** Bump when the disclaimer wording changes, to ask everyone again. */
 export const DISCLAIMER_VERSION = 1
@@ -24,6 +26,45 @@ export interface Screen {
 const factories: { [n: string]: (p: any) => Screen } = {}
 let dialogEl: HTMLElement | null = null
 let dialogReturn: HTMLElement | null = null
+let deskBackBtn: HTMLElement | null = null
+let deskSidebar: HTMLElement | null = null
+// Screens with their own way back -- the header's own Home tab, or a dedicated back/Home link like Settings' or
+// Playlist's -- are exactly the ones the desktop sidebar covers too (it replaces that top tab bar); the rest
+// (Player, Login, Language, Rename, Disclaimer) are full-bleed takeovers and get the floating Back button instead.
+const HAS_OWN_BACK = new Set<Name>(['home', 'player', 'jiotv', 'freetv', 'hd', 'favs', 'guide', 'search', 'settings', 'playlist'])
+const SIDEBAR_SCREENS = new Set<Name>(['home', 'jiotv', 'freetv', 'hd', 'favs', 'guide', 'search', 'settings', 'playlist'])
+const SIDEBAR_ICON: { [n: string]: string } = { home: 'home', jiotv: 'tv', freetv: 'tv', hd: 'tv', guide: 'guide', favs: 'star' }
+
+function buildSidebar(): HTMLElement {
+  const navBox = h('div', { class: 'sb-nav' })
+  const pinLabel = h('div', { class: 'sb-label' }, 'Pinned channels')
+  const pinBox = h('div', { class: 'sb-pins' })
+  const el = h('div', { class: 'sidebar' },
+    h('div', { class: 'sb-brand' }, brandMark(32), 'Vistaar'),
+    navBox, pinLabel, pinBox,
+    h('div', { class: 'sb-settings', f: true, onclick: () => App.go('settings') }, icon('settings', 22), 'Settings'))
+  ;(el as any)._navBox = navBox; (el as any)._pinLabel = pinLabel; (el as any)._pinBox = pinBox
+  return el
+}
+
+/** Re-renders the nav highlight and the pinned-channels list; cheap enough to call on every navigation. */
+function refreshSidebar() {
+  if (!deskSidebar) return
+  const navBox = (deskSidebar as any)._navBox as HTMLElement
+  const pinLabel = (deskSidebar as any)._pinLabel as HTMLElement
+  const pinBox = (deskSidebar as any)._pinBox as HTMLElement
+  clear(navBox)
+  const items: Array<[string, Name]> = [['Search', 'search'], ...navTabs()]
+  items.forEach(([label, name]) => navBox.appendChild(
+    h('div', { class: 'sb-item' + (name === App.name ? ' on' : ''), f: true, onclick: () => { if (name !== App.name) App.go(name) } },
+      icon(name === 'search' ? 'search' : SIDEBAR_ICON[name] || 'tv', 22), label)))
+  clear(pinBox)
+  const favs = Catalog.favourites().slice(0, 8)
+  favs.forEach((c) => pinBox.appendChild(
+    h('div', { class: 'sb-pin', f: true, onclick: () => App.go('player', { id: c.id, list: 'favs', chs: favs, from: { name: App.name, params: App.params } }) },
+      logoBox(c, 28), h('span', { class: 'sb-pin-name' }, c.name))))
+  pinLabel.style.display = pinBox.style.display = favs.length ? '' : 'none'
+}
 
 export const App = {
   name: '' as Name | '', params: undefined as any, screen: null as Screen | null,
@@ -39,6 +80,10 @@ export const App = {
     this.screen = s
     host.appendChild(s.el); setRoot(s.el); setFocus(null)
     if (s.mount) s.mount()
+    // Every screen that already has its own way back (the header's own Home tab, or a dedicated back/Home link
+    // like Settings' or Playlist's) doesn't need the generic one too -- it would just sit on top of that one.
+    if (deskBackBtn) deskBackBtn.style.display = HAS_OWN_BACK.has(name) ? 'none' : ''
+    if (deskSidebar) { document.body.classList.toggle('sidebar-on', SIDEBAR_SCREENS.has(name)); refreshSidebar() }
   },
 
   /** The first screen to show for the current sign-in state. */
@@ -50,17 +95,25 @@ export const App = {
     else this.go(launch ? startTab() : 'home')
   },
 
+  back() {
+    if (dialogEl) { closeDialog(); return }
+    const s = this.screen
+    if (s && s.onBack && s.onBack()) return
+    if (this.name === 'home') exitDialog(); else if (this.name !== 'login') this.go('home')
+  },
+
   start() {
     install({
-      onBack: () => {
-        if (dialogEl) { closeDialog(); return true }
-        const s = this.screen
-        if (s && s.onBack && s.onBack()) return true
-        if (this.name === 'home') exitDialog(); else if (this.name !== 'login') this.go('home')
-        return true
-      },
+      onBack: () => { this.back(); return true },
       onKey: (a, e) => (dialogEl ? false : !!(this.screen && this.screen.onKey && this.screen.onKey(a, e))),
     })
+    if (Platform.isWindows) {
+      deskBackBtn = h('div', { class: 'btn small deskback deskback-global', f: true, onclick: () => this.back() }, icon('left', 22), 'Back')
+      deskBackBtn.style.display = 'none'
+      document.body.appendChild(deskBackBtn)
+      deskSidebar = buildSidebar()
+      document.body.appendChild(deskSidebar)
+    }
     splash(() => this.home(true))
   },
 }
@@ -92,6 +145,8 @@ export function makeHeader(active: Name): Header {
   const tick = () => { const d = new Date(); let hh = d.getHours(); const ap = hh >= 12 ? 'pm' : 'am'; hh = hh % 12 || 12; clock.textContent = hh + ':' + ('0' + d.getMinutes()).slice(-2) + ' ' + ap }
   tick(); const iv = window.setInterval(() => { if (!document.body.contains(clock)) clearInterval(iv); else tick() }, 15000)
   const update = () => {
+    if (!Session.expired) expiryShown = false
+    else if (!expiryShown) window.setTimeout(() => { if (Session.expired && !expiryShown && document.body.contains(clock)) askSignIn() }, 0)
     status.textContent = Catalog.scanning ? `Checking ${Catalog.scanned}/${Catalog.all.length}` : ''
     status.style.display = Catalog.scanning ? '' : 'none'
     if (Catalog.scanning) refresh.classList.add('spin'); else refresh.classList.remove('spin')
@@ -134,6 +189,14 @@ export function menu(head: HTMLElement, options: Array<{ label: string; bad?: bo
   setRoot(dialogEl); setFocus(rows[0])
 }
 
+/** The headers raise the sign-in prompt once; the player raises it each time a channel fails for this reason. */
+let expiryShown = false
+export function askSignIn() {
+  expiryShown = true
+  dialog('Session expired, sign in again', 'Jio ended this TV’s session. Sign in again to watch your Jio channels.', 'Not now', 'Sign in', () => App.go('login', { add: true }))
+  setFocus(dialogEl!.querySelectorAll<HTMLElement>('.btn')[1])
+}
+
 export function exitDialog() { dialog('Exit the app?', "You'll need to reopen it to keep watching.", 'Cancel', 'Exit', () => Platform.exit()) }
 
 export { focusFirst }
@@ -147,6 +210,7 @@ function splash(next: () => void) {
     h('div', { class: 'shalo' }),
     h('div', { class: 'smark' }, brandMark(168)),
     h('div', { class: 'sname' }, 'Vistaar'),
-    h('div', { class: 'sload' }, h('div', { class: 'sfill' }))))
+    h('div', { class: 'sload' }, h('div', { class: 'sfill' })),
+    h('div', { class: 'smaker' }, fortySevenMark(192))))
   window.setTimeout(next, 2600)
 }

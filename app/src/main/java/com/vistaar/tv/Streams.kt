@@ -5,6 +5,9 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.dash.DashMediaSource
+import androidx.media3.exoplayer.drm.DefaultDrmSessionManager
+import androidx.media3.exoplayer.drm.FrameworkMediaDrm
+import androidx.media3.exoplayer.drm.HttpMediaDrmCallback
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.MediaSource
 
@@ -23,8 +26,16 @@ object Streams {
         return Resolved(cur, nxt, Api.streamUrl(ch, cur), System.currentTimeMillis())
     }
 
-    /** Free (third-party) streams get their own user agent and referrer and never see Jio tokens; Jio streams get the app's headers. */
-    fun source(ch: Channel, play: Play, srno: Long): MediaSource {
+    /** Catch-up playback of a specific past programme, bypassing the live now-playing lookup. */
+    fun resolveCatchup(ch: Channel, p: Program): Resolved = Resolved(p, null, Api.catchupUrl(ch, p), System.currentTimeMillis())
+
+    /**
+     * Free (third-party) streams get their own user agent and referrer and never see Jio tokens; Jio streams get the
+     * app's headers. [forceL3] is for the muted preview panel only: a hardware (L1) Widevine session needs a secure
+     * output surface, which the preview's plain TextureView can't provide -- confirmed live (ERROR_CODE_DECODER_INIT_FAILED
+     * on Jio channels only) -- so the preview asks for software (L3) decryption instead, which has no such requirement.
+     */
+    fun source(ch: Channel, play: Play, srno: Long, forceL3: Boolean = false): MediaSource {
         // The CDN hands out its auth cookie on the master playlist; variants/segments need it replayed.
         if (java.net.CookieHandler.getDefault() == null) java.net.CookieHandler.setDefault(java.net.CookieManager())
         val free = ch.url.isNotEmpty()
@@ -32,7 +43,15 @@ object Streams {
         val ds = DefaultHttpDataSource.Factory()
             .setUserAgent(if (!free) Api.UA else ch.ua.ifEmpty { "Mozilla/5.0 (Linux; Android 11) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36" })
             .setAllowCrossProtocolRedirects(true).setDefaultRequestProperties(headers)
-        return if (play.dash) DashMediaSource.Factory(ds).createMediaSource(
+        return if (play.dash) DashMediaSource.Factory(ds).apply {
+            if (play.license.isNotEmpty() && forceL3) setDrmSessionManagerProvider {
+                DefaultDrmSessionManager.Builder().setMultiSession(true)
+                    .setUuidAndExoMediaDrmProvider(C.WIDEVINE_UUID) { uuid ->
+                        FrameworkMediaDrm.newInstance(uuid).apply { setPropertyString("securityLevel", "L3") }
+                    }
+                    .build(HttpMediaDrmCallback(play.license, DefaultHttpDataSource.Factory().setDefaultRequestProperties(headers)))
+            }
+        }.createMediaSource(
             MediaItem.Builder().setUri(play.url).setMimeType(MimeTypes.APPLICATION_MPD)
                 .apply {
                     if (play.license.isNotEmpty()) setDrmConfiguration(MediaItem.DrmConfiguration.Builder(C.WIDEVINE_UUID)

@@ -35,7 +35,7 @@ export function card(ch: Channel, sub: string, onOpen: () => void, onHold: () =>
   const star = h('span', { class: 'star' }, icon('star', 26))
   const upd = () => { star.style.display = Catalog.isFav(ch.id) ? '' : 'none' }
   upd()
-  const el = h('div', { class: 'card' + (tall ? ' tall' : ''), f: true, style: { background: artBg(ch.id) }, onclick: onOpen, onvhold: () => { onHold(); upd() } },
+  const el = h('div', { class: 'card' + (tall ? ' tall' : ''), f: true, 'data-id': ch.id, style: { background: artBg(ch.id) }, onclick: onOpen, onvhold: () => { onHold(); upd() } },
     h('div', { class: 'shade' }), h('div', { class: 'tl' }, liveBadge()), star,
     h('div', { class: 'foot' }, logoBox(ch, 48), h('div', { class: 't' }, h('div', { class: 'a1' }, Catalog.label(ch)), h('div', { class: 'a2' }, sub))))
   return el
@@ -55,6 +55,9 @@ export class VList<T> {
   constructor(private o: { rowH: number; render: (item: T, i: number) => HTMLElement; onFocus?: (item: T, i: number) => void; onOpen: (item: T, i: number) => void; onHold?: (item: T, i: number) => void }) {
     this.inner = h('div', { class: 'inner' })
     this.el = h('div', { class: 'list' }, this.inner)
+    // Virtualization follows the real scrollbar (mouse wheel/drag), not just D-pad focus moves, so a mouse user can
+    // scroll ahead to see what's further down without changing the selection -- same as any website list.
+    this.el.addEventListener('scroll', () => { this.offset = this.el.scrollTop; this.draw() })
   }
   private get viewH() { return this.el.clientHeight || 760 }
 
@@ -76,7 +79,7 @@ export class VList<T> {
     if (top < this.offset) this.offset = top
     if (bottom > this.offset + this.viewH) this.offset = bottom - this.viewH
     this.offset = Math.max(0, Math.min(this.offset, Math.max(0, this.items.length * this.o.rowH - this.viewH)))
-    this.inner.style.transform = `translateY(${-this.offset}px)`
+    this.el.scrollTop = this.offset
   }
 
   private draw() {

@@ -6,6 +6,7 @@ import type { Channel, Program } from '../types'
 import { App, makeHeader, type Name, type Screen } from './app'
 import { Engine, resolve } from '../playback'
 import { artBg, fmtTime, liveBadge, logoBox } from './widgets'
+import { toast } from './reorder'
 
 /**
  * Programme guide: a time grid. Channels down the left, a 3-hour window of programmes across, the focused programme described above.
@@ -16,6 +17,15 @@ const ROWS = 6 // rows on screen; the window over the channel list slides as foc
 const ROW_STEP = 96 // 88 + 8
 const STEP_MS = TL.STEP_MIN * 60_000
 const DAYS = 7 // today and the next six
+
+/** What pressing OK on a programme block does: live/free channels and the airing block always play; a future
+ *  block only shows its details; a past block plays catch-up if the channel allows it, otherwise explains why not. */
+export type BlockAction = 'live' | 'select' | 'catchup' | 'unavailable'
+export function blockAction(pr: Program | null, airing: boolean, past: boolean): BlockAction {
+  if (airing || !pr) return 'live'
+  if (!past) return 'select'
+  return pr.catchup ? 'catchup' : 'unavailable'
+}
 
 interface Blk { el: HTMLElement; p: Program | null; b: TL.Block | null }
 interface Row { idx: number; ch: Channel; el: HTMLElement; tl: HTMLElement; programs: Program[] | null; blocks: Blk[]; pendingAt: number | null; day: number }
@@ -87,7 +97,7 @@ export function guideScreen(p?: { id?: string; from?: { name: Name; params?: any
     title.textContent = pr ? pr.title : Catalog.label(ch)
     when.textContent = pr ? Catalog.label(ch) + '  ·  ' + (airing ? 'Now  ·  ' : '') + fmtTime(pr.start) + ' – ' + fmtTime(pr.end) : Catalog.label(ch) + '  ·  ' + Catalog.numberOf(ch)
     desc.textContent = pr && pr.desc ? pr.desc : pr ? '' : 'No schedule is available for this channel right now.'
-    watch.className = 'btn small' + (airing ? '' : ' hide')
+    watch.className = 'btn small' // always reachable, even for a past block, as the escape hatch next to its toast/details
     watch.onclick = () => play(ch)
   }
   /** Muted live picture of the channel in the art tile; restarts only when the channel changes. */
@@ -105,7 +115,11 @@ export function guideScreen(p?: { id?: string; from?: { name: Name; params?: any
     }, 800)
   }
   function stopPreview() { clearTimeout(dwell); previewId = ''; video.classList.remove('on'); if (engine) engine.stop() }
-  function play(ch: Channel) { App.go('player', { id: ch.id, from: { name: 'guide', params: p } }) }
+  // Back from the player recreates this screen from scratch (App.go has no real history stack), so the channel
+  // just played has to be named explicitly as the return params -- passing the stale entry params [p] instead
+  // (as before) would reopen the guide on whatever channel it first loaded with, not the one just left.
+  function play(ch: Channel) { App.go('player', { id: ch.id, from: { name: 'guide', params: { ...p, id: ch.id } } }) }
+  function playCatchup(ch: Channel, pr: Program) { App.go('player', { id: ch.id, replay: pr, from: { name: 'guide', params: { ...p, id: ch.id } } }) }
 
   // ---- rows
   function drawRows() {
@@ -147,12 +161,19 @@ export function guideScreen(p?: { id?: string; from?: { name: Name; params?: any
   function blockEl(row: Row, pr: Program | null, b: TL.Block | null, now: number, i: number): Blk {
     const airing = !!pr && now >= pr.start && now < pr.end
     const past = !!pr && pr.end <= now
+    const action = blockAction(pr, airing, past)
     const w = b ? b.w : TL.GRID_W - TL.GAP
     const kids: Array<HTMLElement | null> = []
     if (airing && b) kids.push(h('div', { class: 'gtint', style: { width: Math.max(0, Math.min(b.w, Math.round((now - Math.max(pr!.start, winStart)) / 60000 * TL.PPM))) + 'px' } }))
     kids.push(h('div', { class: 'gt' }, (b && b.cutLeft ? '‹ ' : '') + (pr ? pr.title : 'No schedule available')))
     if (pr && w > 170) kids.push(h('div', { class: 'gs' }, fmtTime(pr.start) + ' – ' + fmtTime(pr.end)))
-    const el = h('div', { class: 'gblk' + (airing ? ' air' : '') + (past ? ' past' : ''), f: true, style: { left: (b ? b.x : 0) + 'px', width: w + 'px' }, onclick: () => { if (airing || !pr) play(row.ch); else showSel(row.ch, pr) } }, kids)
+    const el = h('div', { class: 'gblk' + (airing ? ' air' : '') + (past ? ' past' : '') + (action === 'unavailable' ? ' no-catchup' : ''), f: true, style: { left: (b ? b.x : 0) + 'px', width: w + 'px' },
+      onclick: () => {
+        if (action === 'live') play(row.ch)
+        else if (action === 'catchup') playCatchup(row.ch, pr!)
+        else if (action === 'unavailable') toast('Catch-up isn’t available for this programme')
+        else showSel(row.ch, pr)
+      } }, kids)
     el.addEventListener('vfocus', () => { clearTimeout(selTimer); selTimer = window.setTimeout(() => showSel(row.ch, pr), 120) })
     info.set(el, { row, i })
     return { el, p: pr, b }

@@ -61,6 +61,7 @@ class PlayerActivity : Activity() {
     private lateinit var bar: Bar
     private lateinit var qualityBtn: View
     private lateinit var guideBtn: View
+    private lateinit var watchLiveBtn: View
     private lateinit var qualityLabel: TextView
     private lateinit var aspectLabel: TextView
     private lateinit var favIcon: ImageView
@@ -81,10 +82,11 @@ class PlayerActivity : Activity() {
     private var lastId = -1L
     private var tuneAt = 0L
     private var audit = false // debug: zap through the list and log one audio line per channel (adb shell am start ... --ez audit true)
-    private val auditNext = Runnable { logAudio(); if (index + 1 < channels.size) tune(index + 1) else android.util.Log.i("Vistaar", "audio audit done") }
+    private val auditNext = Runnable { logAudio(); if (index + 1 < channels.size) tune(index + 1) else RemoteLog.i("audio audit done") }
     private var audioDone = -1L // channel whose remembered audio language has been applied
     private var program: Program? = null
     private var upcoming: Program? = null
+    private var replay: Program? = null // non-null while watching a past programme's catch-up stream instead of this channel's live feed
     private var panelItems: List<Item> = emptyList()
     private var panelPick: (Int) -> Unit = {}
     private val ui = Handler(Looper.getMainLooper())
@@ -112,6 +114,7 @@ class PlayerActivity : Activity() {
                 .filter { !intent.getBooleanExtra("hd", false) || it.hd } // opened from the HD tab: zap through HD only
         index = channels.indexOfFirst { it.id == want }
         if (index < 0) return finish()
+        val replaySrno = intent.getLongExtra("replaySrno", -1)
 
         player = ExoPlayer.Builder(this, DefaultRenderersFactory(this).setEnableDecoderFallback(true))
             // start playing after 1s of media instead of the 2.5s default
@@ -120,7 +123,13 @@ class PlayerActivity : Activity() {
             addListener(object : Player.Listener {
                 override fun onPlayerError(e: PlaybackException) {
                     val http = e.cause as? HttpDataSource.InvalidResponseCodeException
-                    android.util.Log.e("Vistaar", "player error ${e.errorCodeName}: ${e.cause} uri=${http?.dataSpec?.uri?.let { it.host + it.path }}")
+                    RemoteLog.e("player error ${e.errorCodeName}: ${e.cause} uri=${http?.dataSpec?.uri?.let { it.host + it.path }}")
+                    val replaying = replay
+                    if (replaying != null) { // a catch-up stream that "resolved" OK but won't actually play: retry it, then give up on catch-up, not on live
+                        if (retries++ < 2) { setMeta("Reconnecting…"); reveal(true); tuneReplay(replaying) }
+                        else showError("Catch-up unavailable", "${replaying.title} can't be played back right now. Try watching live instead.")
+                        return
+                    }
                     // Live token/edge expiry: re-resolve the URL a couple of times instead of dying.
                     ready.remove(channels[index].id) // its URL may be what expired
                     if (retries++ < 2) { setMeta("Reconnecting…"); reveal(true); tune(index) }
@@ -129,13 +138,13 @@ class PlayerActivity : Activity() {
                 override fun onTracksChanged(tracks: androidx.media3.common.Tracks) { updateLabels(); applySavedAudio(); if (audioStatus() != "NO_AUDIO_TRACK") noAudio.visibility = View.GONE }
                 override fun onPlaybackStateChanged(s: Int) {
                     if (s == Player.STATE_READY) { Catalog.clearBad(channels[index].id); ui.removeCallbacks(audioCheck); ui.postDelayed(audioCheck, 3_000) }
-                    if (s == Player.STATE_READY && tuneAt != 0L) { android.util.Log.d("Vistaar", "first frame ready ${System.currentTimeMillis() - tuneAt} ms after tune"); tuneAt = 0L }
+                    if (s == Player.STATE_READY && tuneAt != 0L) { RemoteLog.d("first frame ready ${System.currentTimeMillis() - tuneAt} ms after tune"); tuneAt = 0L }
                 }
             })
         }
         player.addAnalyticsListener(object : AnalyticsListener {
-            override fun onAudioCodecError(t: AnalyticsListener.EventTime, e: Exception) { android.util.Log.w("Vistaar", "audio codec error on ${channels[index].name}: $e") }
-            override fun onAudioSinkError(t: AnalyticsListener.EventTime, e: Exception) { android.util.Log.w("Vistaar", "audio sink error on ${channels[index].name}: $e") }
+            override fun onAudioCodecError(t: AnalyticsListener.EventTime, e: Exception) { RemoteLog.w("audio codec error on ${channels[index].name}: $e") }
+            override fun onAudioSinkError(t: AnalyticsListener.EventTime, e: Exception) { RemoteLog.w("audio sink error on ${channels[index].name}: $e") }
         })
         audit = intent.getBooleanExtra("audit", false)
         pv = PlayerView(this).apply { useController = false; player = this@PlayerActivity.player }
@@ -151,7 +160,10 @@ class PlayerActivity : Activity() {
             addView(noAudio, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { setMargins(0, px(54), px(96), 0) })
             addView(errorCard, FrameLayout.LayoutParams(-1, -1))
         })
-        tune(index)
+        if (replaySrno >= 0) tuneReplay(Program(replaySrno, intent.getStringExtra("replayTitle") ?: "",
+            intent.getStringExtra("replayShowtime") ?: "", intent.getLongExtra("replayStart", 0),
+            intent.getLongExtra("replayEnd", 0), intent.getStringExtra("replayDesc") ?: "", catchup = true))
+        else tune(index)
     }
 
     // ---------------------------------------------------------------- UI
@@ -180,9 +192,10 @@ class PlayerActivity : Activity() {
         aspectLabel = aspect.getChildAt(1) as TextView
         val guide = control(R.drawable.ic_guide, "Guide", "Programme guide") { startActivity(Intent(this, GuideActivity::class.java).putExtra("id", channels[index].id)) }
         guideBtn = guide
+        watchLiveBtn = control(R.drawable.ic_play, "Watch Live", "Watch live") { tune(index) }
         val row = LinearLayout(this).apply {
             noClip(); gravity = Gravity.CENTER_VERTICAL
-            listOf(fav, qualityBtn, audio, aspect, guide).forEachIndexed { i, v ->
+            listOf(fav, qualityBtn, audio, aspect, guide, watchLiveBtn).forEachIndexed { i, v ->
                 addView(v, LinearLayout.LayoutParams(-2, px(64)).apply { if (i > 0) marginStart = px(16) })
             }
         }
@@ -263,6 +276,7 @@ class PlayerActivity : Activity() {
     // ---------------------------------------------------------------- info hud
 
     private fun refreshProgress() {
+        if (replay != null) { val d = player.duration; bar.progress = if (d > 0) player.currentPosition.toFloat() / d else 0f; return }
         val p = program ?: return
         bar.progress = (System.currentTimeMillis() - p.start).toFloat() / (p.end - p.start).coerceAtLeast(1)
     }
@@ -276,10 +290,12 @@ class PlayerActivity : Activity() {
 
     private fun updateLabels() {
         if (!::qualityLabel.isInitialized) return
+        (liveTag as TextView).text = if (replay != null) "CATCH UP" else "LIVE"
         val h = selectedVideoHeight()
         qualityLabel.text = "Quality: " + (if (h != null && h > 0) "${h}p" else "Auto")
         aspectLabel.text = modes[mode].second
         guideBtn.visibility = if (channels[index].url.isEmpty()) View.VISIBLE else View.GONE // free channels have no guide
+        watchLiveBtn.visibility = if (replay != null) View.VISIBLE else View.GONE
         val fav = Catalog.isFav(channels[index].id)
         favIcon.setImageResource(if (fav) R.drawable.ic_star else R.drawable.ic_star_outline); favIcon.tag = if (fav) "a" else "p"; favIcon.setColorFilter(if (fav) N.ACCENT else N.TEXT)
         favLabel.text = if (fav) "Favourited" else "Favourite"; star.visibility = if (fav) View.VISIBLE else View.GONE
@@ -420,7 +436,7 @@ class PlayerActivity : Activity() {
         val f = player.audioFormat ?: return "NO_AUDIO_OUTPUT"
         return "OK:${f.sampleMimeType}${f.codecs?.let { "/$it" } ?: ""} ${f.channelCount}ch"
     }
-    private fun logAudio() { val ch = channels[index]; android.util.Log.i("Vistaar", "audio [${index + 1}/${channels.size}] ${ch.name} (${ch.id}${if (ch.url.isNotEmpty()) ", free" else ""}) state=${player.playbackState}: ${audioStatus()}") }
+    private fun logAudio() { val ch = channels[index]; RemoteLog.i("audio [${index + 1}/${channels.size}] ${ch.name} (${ch.id}${if (ch.url.isNotEmpty()) ", free" else ""}) state=${player.playbackState}: ${audioStatus()}") }
 
     /** A few seconds after playback starts: a stream that carries no audio track at all says so, instead of just being silent. */
     private val audioCheck = Runnable { noAudio.visibility = if (player.playbackState == Player.STATE_READY && audioStatus() == "NO_AUDIO_TRACK") View.VISIBLE else View.GONE }
@@ -438,7 +454,7 @@ class PlayerActivity : Activity() {
             val prefer = (listOfNotNull(LANG_CODES[ch.lang]) + Store.langs.mapNotNull { LANG_CODES[it] }).distinct()
             player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setPreferredAudioLanguages(*prefer.toTypedArray()).build()
         }
-        hideError(); lastId = ch.id; program = null; upcoming = null
+        hideError(); lastId = ch.id; program = null; upcoming = null; replay = null
         tuneAt = System.currentTimeMillis()
         if (audit) { ui.removeCallbacks(auditNext); ui.postDelayed(auditNext, 8_000) }
         showLoading()
@@ -457,11 +473,46 @@ class PlayerActivity : Activity() {
                 }
             } catch (e: Exception) {
                 runOnUiThread {
-                    if (g == gen) showError("Channel unavailable", when {
+                    if (g == gen && ch.url.isEmpty() && Api.sessionExpired) { showError("Session expired", "Sign in again to watch your Jio channels."); askSignIn() }
+                    else if (g == gen) showError("Channel unavailable", when {
                         ch.url.isNotEmpty() -> "${ch.name} can't be played right now. Free streams go offline often, so try another channel."
-                        e.message?.contains("419") == true -> "Your Jio session has expired. Sign out and sign in again from Settings."
+                        Api.authFailed(e.message) -> "Couldn't renew your Jio session. Check your connection and try again."
                         else -> "${ch.name} can't be played right now. It may not be part of your plan, or the broadcaster is off air."
                     } + "\n(${e.message?.take(90)})")
+                }
+            }
+        }.start()
+    }
+
+    /** Plays a past programme's catch-up stream on the current channel, instead of resolving what's live. */
+    private fun tuneReplay(p: Program) {
+        ui.removeCallbacks(audioCheck); noAudio.visibility = View.GONE
+        val ch = channels[index]; val g = ++gen
+        if (ch.id != lastId) {
+            retries = 0
+            player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().clearOverridesOfType(C.TRACK_TYPE_VIDEO).clearOverridesOfType(C.TRACK_TYPE_AUDIO).build()
+        }
+        if (ch.lang <= 0) player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setPreferredAudioLanguages().build()
+        if (ch.lang > 0) {
+            val prefer = (listOfNotNull(LANG_CODES[ch.lang]) + Store.langs.mapNotNull { LANG_CODES[it] }).distinct()
+            player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setPreferredAudioLanguages(*prefer.toTypedArray()).build()
+        }
+        hideError(); lastId = ch.id; program = p; upcoming = null; replay = p
+        tuneAt = System.currentTimeMillis()
+        showLoading()
+        Thread {
+            try {
+                val r = Streams.resolveCatchup(ch, p)
+                runOnUiThread {
+                    if (g != gen) return@runOnUiThread
+                    player.setMediaSource(Streams.source(ch, r.play, p.srno))
+                    player.prepare()
+                    showInfo()
+                    prefetch(index + 1); prefetch(index - 1)
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    if (g == gen) showError("Catch-up unavailable", "${p.title} can't be played back right now. Try watching live instead.\n(${e.message?.take(90)})")
                 }
             }
         }.start()
@@ -475,20 +526,23 @@ class PlayerActivity : Activity() {
         prefetcher.execute { try { ready[ch.id] = Streams.resolve(ch) } catch (_: Exception) { } }
     }
 
+    /** Zaps to channel index [i]; while watching catch-up, asks first so an accidental press can't lose the viewer's place. */
+    private fun zap(i: Int) { if (replay != null) confirmSwitchToLive { tune(i) } else tune(i) }
+
     override fun onKeyDown(code: Int, e: KeyEvent): Boolean {
         if (panelOpen || errorShown) return super.onKeyDown(code, e) // let the sheet / error buttons handle focus movement
         val wasBarVisible = barVisible // before bump(): a hidden guide must not count as showing
         bump()
         return when (code) {
             // Up/Down first bring up the guide on the picture; only while it is showing do they change the channel. The remote's CH +/- always change it.
-            KeyEvent.KEYCODE_DPAD_UP -> { if (wasBarVisible) tune(index - 1) else showInfo(); true }
-            KeyEvent.KEYCODE_DPAD_DOWN -> { if (wasBarVisible) tune(index + 1) else showInfo(); true }
-            KeyEvent.KEYCODE_CHANNEL_UP -> { tune(index - 1); true }
-            KeyEvent.KEYCODE_CHANNEL_DOWN -> { tune(index + 1); true }
+            KeyEvent.KEYCODE_DPAD_UP -> { if (wasBarVisible) zap(index - 1) else showInfo(); true }
+            KeyEvent.KEYCODE_DPAD_DOWN -> { if (wasBarVisible) zap(index + 1) else showInfo(); true }
+            KeyEvent.KEYCODE_CHANNEL_UP -> { zap(index - 1); true }
+            KeyEvent.KEYCODE_CHANNEL_DOWN -> { zap(index + 1); true }
             // Reaching here means no focused control took the key: bring the hud up and focus its controls.
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_INFO -> { showInfo(focus = true); true }
             KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> if (!barVisible) { showInfo(focus = true); true } else super.onKeyDown(code, e)
-            KeyEvent.KEYCODE_PROG_RED -> if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) { audit = true; android.util.Log.i("Vistaar", "audio audit started at ${channels[index].name}"); tune(index); true } else super.onKeyDown(code, e) // debug builds only
+            KeyEvent.KEYCODE_PROG_RED -> if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) { audit = true; RemoteLog.i("audio audit started at ${channels[index].name}"); tune(index); true } else super.onKeyDown(code, e) // debug builds only
             else -> super.onKeyDown(code, e)
         }
     }

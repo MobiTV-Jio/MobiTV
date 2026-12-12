@@ -28,7 +28,7 @@ val LANGUAGES = mapOf(1 to "Hindi", 2 to "Marathi", 3 to "Punjabi", 4 to "Urdu",
 /** ISO 639 codes for the language ids above, used to prefer the channel's own audio track. */
 val LANG_CODES = mapOf(1 to "hi", 2 to "mr", 3 to "pa", 4 to "ur", 5 to "bn", 6 to "en", 7 to "ml", 8 to "ta", 9 to "gu", 10 to "or", 11 to "te",
     12 to "bho", 13 to "kn", 14 to "as", 15 to "ne", 16 to "fr")
-data class Program(val srno: Long, val title: String, val showtime: String, val start: Long, val end: Long, val desc: String = "")
+data class Program(val srno: Long, val title: String, val showtime: String, val start: Long, val end: Long, val desc: String = "", val catchup: Boolean = false)
 
 data class Play(val url: String, val dash: Boolean, val license: String)
 
@@ -119,6 +119,11 @@ object Api {
     private class Pending(val temp: String, val lb: String, val unique: String, val sub: String, val uid: String)
     @Volatile private var pending: Pending? = null
 
+    /** A 4xx from the refresh call is Jio saying no; timeouts, rate limits and server errors are temporary. */
+    internal fun refreshRejected(code: Int) = code in 400..499 && code != 408 && code != 429
+    /** True for a stream lookup that failed because the access token is no longer accepted. */
+    internal fun authFailed(message: String?) = message?.startsWith("Playback HTTP 419") == true
+
     /**
      * Device limit reached: logs the account out of every device (the JioTV app's own "log out other devices" step) using the
      * temporary token from the failed sign-in, which also returns fresh tokens. Returns null when signed in, otherwise a message.
@@ -128,7 +133,7 @@ object Api {
         val body = JSONObject().put("appName", APP_NAME).put("deviceId", Store.deviceId).toString().toRequestBody(JSON)
         val (code, text) = call(Request.Builder().url(TOKENS + "v2/expireallusers").post(body)
             .header("Content-Type", "application/json").header("x-platform", "androidmobile").header("temptoken", p.temp).build())
-        android.util.Log.d("Vistaar", "expireallusers -> $code")
+        RemoteLog.d("expireallusers -> $code")
         val root = try { JSONObject(text) } catch (e: Exception) { return "Unexpected reply from Jio ($code)." }
         val d = root.optJSONObject("data") ?: root
         val sso = d.optString("ssoToken"); val auth = d.optString("authToken"); val refresh = d.optString("refreshToken")
@@ -148,8 +153,8 @@ object Api {
                 .header("Content-Type", "application/json").header("accesstoken", Store.auth).header("ssotoken", Store.sso).header("devicetype", "phone")
                 .header("versionCode", "424").header("os", "android").header("uniqueId", Store.uniqueId).build()
             val c = http.newBuilder().callTimeout(6, TimeUnit.SECONDS).build().newCall(req).execute().use { it.code }
-            android.util.Log.d("Vistaar", "logout -> $c")
-        } catch (e: Exception) { android.util.Log.d("Vistaar", "logout failed: $e") }
+            RemoteLog.d("logout -> $c")
+        } catch (e: Exception) { RemoteLog.d("logout failed: $e") }
     }
 
     /** Headers the app sends on playback calls and on every HLS segment request. */
@@ -190,12 +195,15 @@ object Api {
 
     /** Today's programmes by start time; empty if the EPG is unavailable (playback works without it). */
     /** Programmes of one day by start time: [offset] 0 is today, 1 tomorrow, -1 yesterday. Empty if the guide is unavailable. */
+    internal fun parseProgram(o: JSONObject): Program {
+        fun ms(v: Long) = if (v < 100_000_000_000L) v * 1000 else v
+        return Program(o.optLong("srno"), o.optString("showname"), o.optString("showtime"), ms(o.optLong("startEpoch")), ms(o.optLong("endEpoch")),
+            o.optString("description"), o.optBoolean("isCatchupAvailable"))
+    }
+
     fun epg(channelId: Long, offset: Int = 0): List<Program> = try {
         val arr = JSONObject(get(LISTS + "v1.3/getepg/get?offset=$offset&channel_id=$channelId&langId=6")).optJSONArray("epg")
-        fun ms(v: Long) = if (v < 100_000_000_000L) v * 1000 else v
-        (0 until (arr?.length() ?: 0)).map { arr!!.getJSONObject(it) }
-            .map { Program(it.optLong("srno"), it.optString("showname"), it.optString("showtime"), ms(it.optLong("startEpoch")), ms(it.optLong("endEpoch")), it.optString("description")) }
-            .sortedBy { it.start }
+        (0 until (arr?.length() ?: 0)).map { parseProgram(arr!!.getJSONObject(it)) }.sortedBy { it.start }
     } catch (e: Exception) { emptyList() }
 
     fun nowPlaying(channelId: Long): Program? {
@@ -219,23 +227,32 @@ object Api {
      * HTTP 419 means the access token expired. The app's interceptor answers it by trading the refresh token for a new
      * one (POST tokenservice v2/refreshtoken) and retrying; this does the same. [stale] is the token the failed call used,
      * so concurrent callers refresh once. Returns true if a newer token is now stored.
+     * A refusal from Jio sets [sessionExpired]; a network or server error does not.
      */
     @Synchronized private fun refreshAuth(stale: String): Boolean {
         if (Store.auth != stale) return true
-        if (Store.refresh.isEmpty()) return false
+        if (sessionExpired) return false // Jio already refused: only a new sign-in helps
+        if (Store.refresh.isEmpty()) { sessionExpired = true; return false }
         val body = JSONObject().put("appName", APP_NAME).put("deviceId", Store.deviceId).put("refreshToken", Store.refresh)
             .toString().toRequestBody(JSON)
-        val (code, text) = call(Request.Builder().url(TOKENS + "v2/refreshtoken").post(body)
-            .header("Content-Type", "application/json").header("accesstoken", Store.auth).header("devicetype", "phone")
-            .header("versionCode", "424").header("os", "android").header("uniqueId", Store.uniqueId).build())
-        android.util.Log.d("Vistaar", "refreshtoken -> $code")
+        val (code, text) = try {
+            call(Request.Builder().url(TOKENS + "v2/refreshtoken").post(body)
+                .header("Content-Type", "application/json").header("accesstoken", Store.auth).header("devicetype", "phone")
+                .header("versionCode", "424").header("os", "android").header("uniqueId", Store.uniqueId).build())
+        } catch (e: java.io.IOException) { return false } // the caller keeps its 419
+        RemoteLog.d("refreshtoken -> $code")
+        if (refreshRejected(code) && Store.auth == stale) sessionExpired = true
         if (code !in 200..299) return false
         val root = try { JSONObject(text) } catch (e: Exception) { return false }
-        val auth = (root.optJSONObject("data") ?: root).optString("authToken")
+        val d = root.optJSONObject("data") ?: root
+        val auth = d.optString("authToken")
         if (auth.isEmpty()) return false
-        Store.setAuth(auth)
+        Store.setAuth(auth, d.optString("refreshToken"))
         return true
     }
+
+    /** Jio refused to renew the session; stays set until the next sign-in or sign-out. */
+    @Volatile var sessionExpired = false
 
     /** The real app calls this after login/launch; it registers the session server-side before any playback. */
     fun beginSession() {
@@ -247,15 +264,31 @@ object Api {
         val stale = Store.auth
         var code = go()
         if (code == 419 && refreshAuth(stale)) code = go()
-        android.util.Log.d("Vistaar", "beginsession -> $code")
+        RemoteLog.d("beginsession -> $code")
     }
 
-    fun streamUrl(ch: Channel, p: Program?): Play {
-        val srno = p?.srno ?: 0
-        val form = FormBody.Builder()
-            .add("stream_type", "Seek").add("channel_id", ch.id.toString())
-            .add("programId", srno.toString()).add("showtime", (p?.showtime ?: "000000").replace(":", ""))
-            .add("srno", "20" + srno.toString().dropLast(6)).add("begin", "").add("end", "").build()
+    /**
+     * Jio's legacy HLS `result` is dead for some channels even though geturl still returns it, and they only play
+     * through the DASH/Widevine `mpd` object instead: Star-network/Disney and Sony SAB HD mark this with a
+     * "/Fallback/" path segment, but Sony SAB (confirmed live: a 404 on `Sony_SAB.m3u8`) gives no such marker --
+     * it's simply on Jio's old pre-"/bpk-tv/" CDN layout, which looks to be retired wholesale. Treat both as dead.
+     */
+    internal fun parsePlay(j: JSONObject): Play {
+        val mpd = j.optJSONObject("mpd")
+        val hls = j.optString("result")
+        val hlsPath = hls.substringBefore('?')
+        val hlsLooksDead = hls.isNotEmpty() && !hlsPath.endsWith(".mpd") && (hlsPath.contains("/Fallback/") || !hlsPath.contains("/bpk-tv/"))
+        val url = if (hlsLooksDead) mpd?.optString("result").orEmpty().ifEmpty { hls }
+            else hls.ifEmpty { mpd?.optString("result") ?: "" }
+        if (url.isEmpty()) throw ApiException("No stream URL (code ${j.optInt("code")}: ${j.optString("message")})")
+        val dash = url.substringBefore('?').endsWith(".mpd")
+        val license = mpd?.optString("key").orEmpty()
+        if (dash && license.isEmpty()) throw ApiException("DASH stream without licence URL")
+        return Play(url, dash, license)
+    }
+
+    /** POSTs [form] to geturl, retrying once on a 419 (stale token), and parses the Play result shared by every stream_type. */
+    private fun geturl(ch: Channel, form: okhttp3.RequestBody): Play {
         fun go(): Pair<Int, String> {
             val b = Request.Builder().url(PLAYBACK + "v1.1/geturl?langId=6").post(form)
             sdkHeaders(ch.id).forEach { (k, v) -> b.header(k, v) }
@@ -264,33 +297,52 @@ object Api {
         val stale = Store.auth
         var (code, text) = go()
         if (code == 419 && refreshAuth(stale)) { val r = go(); code = r.first; text = r.second }
-        android.util.Log.d("Vistaar", "geturl ch=${ch.id} -> $code") // never log the body: it carries the stream token
+        RemoteLog.d("geturl ch=${ch.id} -> $code") // never log the body: it carries the stream token
         if (code !in 200..299) throw ApiException("Playback HTTP $code: ${text.take(120)}")
-        val j = JSONObject(text)
-        val mpd = j.optJSONObject("mpd")
-        val url = j.optString("result").ifEmpty { mpd?.optString("result") ?: "" }
-        if (url.isEmpty()) throw ApiException("No stream URL (code ${j.optInt("code")}: ${j.optString("message")})")
-        val dash = url.substringBefore('?').endsWith(".mpd")
-        val license = mpd?.optString("key").orEmpty()
-        if (dash && license.isEmpty()) throw ApiException("DASH stream without licence URL")
-        return Play(url, dash, license)
+        return parsePlay(JSONObject(text))
+    }
+
+    fun streamUrl(ch: Channel, p: Program?): Play {
+        val srno = p?.srno ?: 0
+        val form = FormBody.Builder()
+            .add("stream_type", "Seek").add("channel_id", ch.id.toString())
+            .add("programId", srno.toString()).add("showtime", (p?.showtime ?: "000000").replace(":", ""))
+            .add("srno", "20" + srno.toString().dropLast(6)).add("begin", "").add("end", "").build()
+        return geturl(ch, form)
+    }
+
+    /**
+     * Catch-up playback of a past programme: a distinct stream_type from the live/retry Seek request streamUrl sends,
+     * verified against Jio directly — Seek always returns the live stream regardless of the programme passed, while
+     * Catchup returns a stream at a different CDN path carrying the programme's own time window.
+     */
+    fun catchupUrl(ch: Channel, p: Program): Play {
+        val form = FormBody.Builder()
+            .add("stream_type", "Catchup").add("channel_id", ch.id.toString())
+            .add("programId", p.srno.toString()).add("showtime", "000000")
+            .add("srno", p.srno.toString()).add("begin", p.start.toString()).add("end", p.end.toString()).build()
+        return geturl(ch, form)
     }
 }
 
 /** Session tokens persisted across launches. */
 object Store {
     private lateinit var sp: android.content.SharedPreferences
-    fun init(c: Context) { sp = c.getSharedPreferences("vistaar", Context.MODE_PRIVATE); Free.dir = c.cacheDir }
+    lateinit var appContext: Context private set
+    fun init(c: Context) { appContext = c.applicationContext; sp = c.getSharedPreferences("vistaar", Context.MODE_PRIVATE); Free.dir = c.cacheDir }
     private fun s(k: String) = sp.getString(k, "") ?: ""
     val deviceId: String get() = s("deviceId").ifEmpty {
         java.util.UUID.randomUUID().toString().replace("-", "").take(16).also { sp.edit().putString("deviceId", it).apply() }
     }
     val sso get() = s("sso"); val auth get() = s("auth"); val lb get() = s("lb"); val refresh get() = s("refresh")
-    fun setAuth(a: String) { sp.edit().putString("auth", a).apply() }
+    /** [refresh] is stored only when Jio sends a new one. */
+    fun setAuth(a: String, refresh: String = "") { sp.edit().putString("auth", a).apply(); if (refresh.isNotEmpty()) sp.edit().putString("refresh", refresh).apply() }
     val uniqueId get() = s("uniqueId"); val subscriberId get() = s("subscriberId"); val uid get() = s("uid")
     val loggedIn get() = sso.isNotEmpty()
     /** "Continue with free channels": no Jio sign-in, only the free playlist. */
     var freeOnly: Boolean get() = sp.getBoolean("freeOnly", false); set(v) { sp.edit().putBoolean("freeOnly", v).apply() }
+    /** Ships diagnostic logs to the developer; off unless the user turns it on in Settings while reporting an issue. */
+    var debugMode: Boolean get() = sp.getBoolean("debugMode", false); set(v) { sp.edit().putBoolean("debugMode", v).apply() }
     /** Version of the disclaimer the user accepted (0 = never); see DisclaimerActivity.VERSION. */
     var disclaimerV: Int get() = sp.getInt("disclaimerV", 0); set(v) { sp.edit().putInt("disclaimerV", v).apply() }
     val hasAccess get() = loggedIn || freeOnly
@@ -310,10 +362,11 @@ object Store {
     fun setAudioPref(id: Long, v: String) { sp.edit().putString("aud.$id", v).apply() }
     fun clearAudioPrefs() { val e = sp.edit(); sp.all.keys.filter { it.startsWith("aud.") }.forEach { e.remove(it) }; e.apply() }
     fun save(sso: String, auth: String, refresh: String, lb: String, uniqueId: String, subscriberId: String, uid: String) {
+        Api.sessionExpired = false
         sp.edit().putString("sso", sso).putString("auth", auth).putString("refresh", refresh).putString("lb", lb)
             .putString("uniqueId", uniqueId).putString("subscriberId", subscriberId).putString("uid", uid).apply()
     }
-    fun clear() { sp.edit().remove("sso").remove("auth").remove("refresh").apply() }
+    fun clear() { Api.sessionExpired = false; sp.edit().remove("sso").remove("auth").remove("refresh").apply() }
     /** Fire-and-forget access to the shared prefs for the catalogue (cache, favourites). */
     val prefs get() = sp
 }

@@ -45,13 +45,13 @@ class PreviewPlayer(private val a: Activity) {
                 player = np; np.volume = 0f; np.setVideoTextureView(tv)
                 np.trackSelectionParameters = np.trackSelectionParameters.buildUpon().setMaxVideoSize(854, 480).build()
                 np.addListener(object : Player.Listener {
-                    override fun onRenderedFirstFrame() { android.util.Log.d("Vistaar", "preview ok: ${current?.name}"); if (live == gen) view.animate().alpha(1f).setDuration(200).start() }
+                    override fun onRenderedFirstFrame() { RemoteLog.d("preview ok: ${current?.name}"); if (live == gen) view.animate().alpha(1f).setDuration(200).start() }
                     override fun onVideoSizeChanged(v: VideoSize) { if (v.height > 0) view.setAspectRatio(v.width * v.pixelWidthHeightRatio / v.height) }
-                    override fun onPlayerError(e: PlaybackException) { android.util.Log.d("Vistaar", "preview error ${e.errorCodeName} ${(e.cause as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)?.responseCode ?: ""}: ${current?.name} (${current?.id})"); stop() }
+                    override fun onPlayerError(e: PlaybackException) { RemoteLog.d("preview error ${e.errorCodeName} ${(e.cause as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)?.responseCode ?: ""}: ${current?.name} (${current?.id})"); stop() }
                 })
             }
         current = ch; live = g; view.setAspectRatio(16f / 9f)
-        p.setMediaSource(Streams.source(ch, r.play, r.cur?.srno ?: 0)); p.prepare(); p.playWhenReady = true
+        p.setMediaSource(Streams.source(ch, r.play, r.cur?.srno ?: 0, forceL3 = true)); p.prepare(); p.playWhenReady = true
     }
 
     /** Hides the picture and halts playback but keeps the player for the next channel. */

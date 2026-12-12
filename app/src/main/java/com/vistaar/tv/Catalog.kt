@@ -30,7 +30,6 @@ object Epg {
  */
 object Catalog {
     private const val CACHE_MS = 6 * 3600_000L
-    private const val RECHECK_MS = 10 * 60_000L
     private val main = Handler(Looper.getMainLooper())
     private var gen = 0
 
@@ -140,7 +139,7 @@ object Catalog {
         }
     } catch (e: Exception) { emptyList() }
 
-    /** Loads the list and tests every channel (4 at a time); a fresh cache of playable ids skips the test. */
+    /** Shows the saved list at once (fast open, like the Jio TV app), then always re-fetches and re-tests every channel in the background. */
     fun start(force: Boolean) {
         if (favs.isEmpty()) favs.addAll(Store.prefs.getString("favs", "")!!.split(",").mapNotNull { it.toLongOrNull() })
         Free.load(force) { changed() }
@@ -157,22 +156,10 @@ object Catalog {
         changed()
         Thread {
             try {
-                try { Api.beginSession() } catch (e: Exception) { android.util.Log.d("Vistaar", "beginsession failed: $e") }
+                try { Api.beginSession() } catch (e: Exception) { RemoteLog.d("beginsession failed: $e") }
                 val c = Api.channels()
                 save(c)
-                val sp = Store.prefs
-                val cached = sp.getString("ok", "")!!.split(",").mapNotNull { it.toLongOrNull() }.toSet()
-                val fresh = !force && cached.isNotEmpty() && System.currentTimeMillis() - sp.getLong("okAt", 0) < CACHE_MS
-                main.post {
-                    if (g != gen) return@post
-                    all = c
-                    if (fresh) {
-                        playable.addAll(cached); scanning = false; changed()
-                        // The plan may have changed since (a new channel pack): quietly re-test only what the cached scan refused.
-                        val miss = c.filter { it.id !in cached }
-                        if (miss.isNotEmpty() && System.currentTimeMillis() - sp.getLong("okAt", 0) > RECHECK_MS) scan(miss, g, quiet = true)
-                    } else scan(c, g)
-                }
+                main.post { if (g == gen) { all = c; scan(c, g) } }
             } catch (e: Exception) {
                 // Offline or Jio down: the saved list stays usable; only report an error when there is nothing to show.
                 main.post { if (g == gen) { if (!seeded) error = "Channel list failed: ${e.message}"; scanning = false; changed() } }
@@ -180,36 +167,44 @@ object Catalog {
         }.start()
     }
 
-    /**
-     * Favourites, recents and the chosen languages go first so what the user cares about shows up straight away.
-     * With [quiet] (a re-check of channels the cached scan had refused) nothing shows as scanning; channels that now play are just added.
-     */
-    private fun scan(all: List<Channel>, g: Int, quiet: Boolean = false) {
+    /** Favourites, recents and the chosen languages go first so what the user cares about shows up straight away. */
+    private fun scan(all: List<Channel>, g: Int) {
         val first = favs + recentIds(); val langs = Store.langs
         val c = all.sortedBy { if (it.id in first) 0 else if (langs.isEmpty() || it.lang in langs) 1 else 2 }
         val pool = Executors.newFixedThreadPool(8)
         val found = HashSet<Long>()
         var done = 0
+        val halted = java.util.concurrent.atomic.AtomicBoolean(false)
+        // A dead session says nothing about the plan: stop, keep the saved results, and let the screens ask for a sign-in.
+        fun halt() {
+            if (halted.compareAndSet(false, true)) main.post {
+                if (g != gen) return@post
+                scanning = false
+                playable.addAll(Store.prefs.getString("ok", "")!!.split(",").mapNotNull { it.toLongOrNull() })
+                changed()
+            }
+        }
         c.forEach { ch ->
             pool.execute {
+                if (halted.get()) return@execute
                 val ok = try { Api.streamUrl(ch, null); true } catch (e: Exception) {
+                    if (Api.authFailed(e.message)) { halt(); return@execute }
                     // Some channels only answer with a programme id: retry those the old way, unless the plan itself refused it (code 3012).
-                    val again = e.message?.contains("3012") != true && try { Api.streamUrl(ch, Api.nowPlaying(ch.id)); true } catch (_: Exception) { false }
-                    if (!again && !quiet) android.util.Log.d("Vistaar", "not playable: ${ch.name} (${e.message?.take(60)})")
+                    val again = e.message?.contains("3012") != true && try { Api.streamUrl(ch, Api.nowPlaying(ch.id)); true } catch (r: Exception) { if (Api.authFailed(r.message)) { halt(); return@execute }; false }
+                    if (!again) RemoteLog.d("not playable: ${ch.name} (${e.message?.take(60)})")
                     again
                 }
                 main.post {
-                    if (g != gen) return@post
+                    if (g != gen || halted.get()) return@post
                     if (ok) { playable.add(ch.id); found.add(ch.id) }
-                    if (!quiet) scanned++
+                    scanned++
                     if (++done == c.size) {
                         scanning = false
-                        if (!quiet) playable.retainAll(found) // drop channels the saved list had but the rescan refused
-                        android.util.Log.d("Vistaar", "scan done: ${playable.size} of ${this.all.size} playable (quiet=$quiet)")
-                        Store.prefs.edit().putString("ok", playable.joinToString(",")).apply()
-                        if (!quiet) Store.prefs.edit().putLong("okAt", System.currentTimeMillis()).apply()
+                        playable.retainAll(found) // drop channels the saved list had but the rescan refused
+                        RemoteLog.d("scan done: ${playable.size} of ${this.all.size} playable")
+                        Store.prefs.edit().putString("ok", playable.joinToString(",")).putLong("okAt", System.currentTimeMillis()).apply()
                     }
-                    if (ok || !quiet) changed()
+                    changed()
                 }
             }
         }

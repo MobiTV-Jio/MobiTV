@@ -46,7 +46,6 @@ function changed() { if (!pending) { pending = true; setTimeout(fire, 700) } }
 const twinKey = (n: string) => n.toLowerCase().replace(/\(.*?\)/g, '').replace(/[^a-z0-9]/g, '').replace(/hd$/, '')
 let twinFor = -1
 const twinIdx = new Map<string, string>()
-const RECHECK_MS = 10 * 60_000
 
 export const Catalog = {
   all: [] as Channel[],
@@ -118,7 +117,7 @@ export const Catalog = {
 
   reset() { gen++; this.all = []; this.playable.clear(); this.scanning = false; this.scanned = 0; this.error = ''; Store.remove('ok'); Store.remove('okAt'); Store.remove('chlist') },
 
-  /** Loads the lists and tests every channel (8 at a time); a fresh cache of playable ids skips the test. Free-only mode loads just the free list. */
+  /** Shows the saved list at once (fast open, like the Jio TV app), then always re-fetches and re-tests every channel in the background. Free-only mode loads just the free list. */
   start(force: boolean) {
     if (!favsLoaded) { favsLoaded = true; Store.str('favs').split(',').filter(Boolean).forEach((x) => favs.add(x)) }
     Free.load(force, changed); Free.loadLangs(changed)
@@ -137,16 +136,9 @@ export const Catalog = {
         try { await Api.beginSession() } catch { /* playback may still work */ }
         const list = await Api.channels()
         Store.putJson('chlist', list)
-        const cached = Store.str('ok').split(',').filter(Boolean)
-        const fresh = !force && cached.length > 0 && Date.now() - Number(Store.str('okAt') || 0) < SIX_H
         if (g !== gen) return
         this.all = list
-        if (fresh) {
-          cached.forEach((x) => this.playable.add(x)); this.scanning = false; changed()
-          // The plan may have changed since (a new channel pack): quietly re-test only what the cached scan refused.
-          const have = new Set(cached), miss = list.filter((c) => !have.has(c.id))
-          if (miss.length && Date.now() - Number(Store.str('okAt') || 0) > RECHECK_MS) this.scan(miss, g, true)
-        } else this.scan(list, g)
+        this.scan(list, g)
       } catch (e) {
         if (g !== gen) return
         this.scanning = false
@@ -158,29 +150,37 @@ export const Catalog = {
   },
 
   /** Favourites, recents and the chosen languages go first so what the user cares about shows up straight away. */
-  scan(all: Channel[], g: number, quiet = false) {
+  scan(all: Channel[], g: number) {
     const first = new Set(Array.from(favs).concat(this.recentIds())); const langs = Store.langs
     const rank = (c: Channel) => (first.has(c.id) ? 0 : !langs.length || langs.indexOf(c.lang) >= 0 ? 1 : 2)
     const queue = all.slice().sort((a, b) => rank(a) - rank(b))
     let next = 0, running = 0, done = 0
     const found = new Set<string>()
+    let halted = false
+    // A dead session says nothing about the plan: stop, keep the saved results, and let the screens ask for a sign-in.
+    const halt = () => {
+      halted = true; this.scanning = false
+      Store.str('ok').split(',').filter(Boolean).forEach((x) => this.playable.add(x))
+      changed()
+    }
     const finish = () => {
       this.scanning = false
-      if (!quiet) Array.from(this.playable).forEach((id) => { if (!found.has(id)) this.playable.delete(id) }) // drop channels the saved list had but the rescan refused
+      Array.from(this.playable).forEach((id) => { if (!found.has(id)) this.playable.delete(id) }) // drop channels the saved list had but the rescan refused
       Store.put('ok', Array.from(this.playable).join(','))
-      if (!quiet) Store.put('okAt', String(Date.now()))
+      Store.put('okAt', String(Date.now()))
       changed()
     }
     const pump = () => {
-      if (g !== gen) return
+      if (g !== gen || halted) return
       while (running < 8 && next < queue.length) {
         const ch = queue[next++]; running++
         probe(ch).then((ok) => {
           running--
-          if (g !== gen) return
+          if (g !== gen || halted) return
+          if (ok === null) { halt(); return }
           if (ok) { this.playable.add(ch.id); found.add(ch.id) }
-          if (!quiet) this.scanned++
-          if (++done === queue.length) finish(); else { if (ok || !quiet) changed(); pump() }
+          this.scanned++
+          if (++done === queue.length) finish(); else { changed(); pump() }
         })
       }
     }
@@ -188,10 +188,11 @@ export const Catalog = {
   },
 }
 
-/** A channel is playable when the stream-URL call returns a URL. Some channels need a programme id: retry those, unless the plan refused (3012). */
-async function probe(ch: Channel): Promise<boolean> {
+/** null = the session was refused, so nothing is known about this channel. A channel is playable when the stream-URL call returns a URL. Some channels need a programme id: retry those, unless the plan refused (3012). */
+async function probe(ch: Channel): Promise<boolean | null> {
   try { await Api.streamUrl(ch, null); return true } catch (e) {
+    if (Api.authFailed(e)) return null
     if (String((e as Error).message).indexOf('3012') >= 0) return false
-    try { await Api.streamUrl(ch, await Api.nowPlaying(ch.id)); return true } catch { return false }
+    try { await Api.streamUrl(ch, await Api.nowPlaying(ch.id)); return true } catch (r) { return Api.authFailed(r) ? null : false }
   }
 }

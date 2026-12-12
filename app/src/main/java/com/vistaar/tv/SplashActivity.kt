@@ -34,6 +34,7 @@ class SplashActivity : Activity() {
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         Store.init(this)
+        RemoteLog.installCrashHandler()
         val halo = View(this).apply {
             background = GradientDrawable().apply {
                 gradientType = GradientDrawable.RADIAL_GRADIENT; gradientRadius = px(600).toFloat(); shape = GradientDrawable.OVAL

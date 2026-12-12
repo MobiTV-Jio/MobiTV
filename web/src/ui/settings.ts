@@ -46,7 +46,7 @@ export function settingsScreen(p?: { cat?: number }): Screen {
     if (signingOut) return
     signingOut = true; signOutState = 'Signing out…'; render()
     await Api.logoutRemote()
-    Store.clear(); Store.freeOnly = true; Catalog.reset() // back to the free channels
+    Api.Session.expired = false; Store.clear(); Store.freeOnly = true; Catalog.reset() // back to the free channels
     App.go('home')
   }
 
@@ -67,6 +67,7 @@ export function settingsScreen(p?: { cat?: number }): Screen {
       { label: 'Exit app', desc: 'Close the app', act: () => exitDialog() },
     ] },
     { label: 'About', icon: 'info', intro: 'Share these details if something isn’t working.', rows: () => [
+      { label: 'Debug mode', desc: 'Turn on only if asked, while reporting an issue: sends diagnostic logs so it can be looked into remotely', selected: Store.debugMode, act: () => { Store.debugMode = !Store.debugMode; render() } },
       { label: 'App version', value: VERSION, kind: 'info' },
       { label: 'Check for updates', desc: 'Looks for a newer Vistaar on GitHub', value: updateState, act: () => checkUpdate() },
       { label: 'Disclaimer', desc: 'What Vistaar is, and is not', act: () => App.go('disclaimer', { view: true }) },
@@ -89,7 +90,12 @@ export function settingsScreen(p?: { cat?: number }): Screen {
     clear(nav); nav.appendChild(h('h1', null, 'Settings'))
     cats.forEach((c, i) => {
       const it = h('div', { class: 'sitem' + (i === current ? ' on' : ''), f: true, onclick: () => { current = i; render() } }, icon(c.icon, 26), c.label, h('span', { class: 'chev' }, icon('right', 18)))
-      it.addEventListener('vfocus', () => { if (current !== i) { current = i; window.setTimeout(() => render(true), 0) } })
+      // Moving focus here (by keyboard/remote, or a desktop click) switches the panel; on desktop a mouse merely
+      // passing over it on the way elsewhere should not (its vfocus carries 'hover' for exactly this check).
+      it.addEventListener('vfocus', (e) => {
+        if ((e as CustomEvent).detail?.source === 'hover') return
+        if (current !== i) { current = i; window.setTimeout(() => render(true), 0) }
+      })
       nav.appendChild(it)
     })
     const c = cats[current]; title.textContent = c.label; intro.textContent = c.intro

@@ -1,4 +1,5 @@
 import * as Api from '../api'
+import { Catalog } from '../catalog'
 import { h, icon, brandMark } from '../dom'
 import { focusFirst, setFocus } from '../nav/focus'
 import { Store } from '../store'
@@ -71,7 +72,7 @@ export function loginScreen(params?: { add?: boolean }): Screen {
   function resend() { error = ''; otp = ''; startTimer(); render(); Api.sendOtp(phone).catch(() => {}) }
   function changeNumber() { clearInterval(timer); step = 'phone'; otp = ''; error = ''; render(); focusFirst('[data-key="5"]') }
   function cancelLimit() { step = 'phone'; otp = ''; error = ''; render(); focusFirst('[data-key="5"]') }
-  function done() { if (Store.loggedIn) Store.freeOnly = false; App.home() }
+  function done() { if (Store.loggedIn) { Store.freeOnly = false; Catalog.reset() } App.home() } // check the channels again for this sign-in
 
   function freeBtn() {
     return h('div', { class: 'bigbtn sec', f: true, onclick: () => { Store.freeOnly = true; if (adding) App.go('settings'); else App.home() } }, 'Continue with free channels')

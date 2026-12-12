@@ -2,7 +2,7 @@
 
 The Tizen build is the same web app as the LG webOS one, packaged for Samsung TVs from 2020 (Tizen 5.5) onwards. Samsung does not list it in its store, so it is sideloaded in **Developer Mode**.
 
-**Status:** it runs in the Samsung TV emulator and has been used on a real 2021 Samsung TV (Home, Free TV, HD, Guide, Favourites, Search, Settings and playback with the TV remote). Jio's encrypted channels are untested on Tizen. The phone remote is Android only.
+**Status:** it runs in the Samsung TV emulator and has been used on a real 2021 Samsung TV (Home, Free TV, HD, Guide, Favourites, Search, Settings and playback with the TV remote). Jio's AES-encrypted channels fetch their stream key directly, with a signed-in request that carries the auth headers (previously relayed through hls.js's own loader, which didn't reliably carry them and returned HTTP 403 on the key); a 2021 Samsung model (AU7500) still saw the 403 with a `fetch()`-based version of this fix, so it now goes through `XMLHttpRequest` instead, which takes a different path than `fetch()` in Tizen's older Chromium build -- not yet confirmed on real hardware. DASH/Widevine channels are still not supported on Tizen. The phone remote is Android only.
 
 ## Easiest: Apps2Samsung (Android phone)
 
@@ -37,5 +37,6 @@ This builds the web app for Tizen (`web/dist-tizen`, Chromium 67+), stages it wi
 ## What to expect
 - Same screens as the webOS app (Home, Jio TV, Free TV, HD, time-grid Guide, Favourites, Search, Settings, player with live preview). The remote's arrows, OK, Back, CH +/- and the media keys are mapped.
 - **Free TV** channels play through the TV's own player, like on webOS.
-- **Jio channels are the open question.** Their stream keys need the sign-in headers, and webOS gets them through a helper service that Tizen does not have. The Tizen build sends the headers from the page instead, which only works if the TV's web engine allows it. Testers are welcome; report what Settings, About shows and whether an encrypted channel plays.
-- Not in the Tizen build: the phone remote. DRM channels are not supported.
+- **Jio channels with AES-encrypted streams** fetch their key with a direct, authenticated `XMLHttpRequest` (webOS instead goes through its own helper service). Testers on real hardware are welcome — report what Settings, About shows and whether an encrypted channel plays.
+- **Jio channels that now require DASH/Widevine** (Jio has retired the old AES-HLS stream for some channels, e.g. the Star network) play through `dash.js` with the same auth headers on the licence request. Not yet confirmed on real hardware -- whether this works depends on the TV's webview actually getting Widevine CDM access for a sideloaded app, which a desktop browser test can't answer.
+- Not in the Tizen build: the phone remote.

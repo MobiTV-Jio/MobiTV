@@ -68,7 +68,7 @@ class LoginActivity : Activity() {
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         Store.init(this)
-        if (Store.loggedIn || (Store.freeOnly && !adding)) return openHome()
+        if (!adding && (Store.loggedIn || Store.freeOnly)) return openHome() // "add" means this is a deliberate sign-in, even with a (possibly expired) session already stored
 
         stepLabel = txt("", 20, N.MUTED, 500).apply { letterSpacing = 0.08f }
         heading = txt("", 72, N.TEXT, 600).apply { letterSpacing = -0.025f; setLineSpacing(0f, 1.05f) }
@@ -407,5 +407,7 @@ class LoginActivity : Activity() {
 
     override fun onDestroy() { super.onDestroy(); ui.removeCallbacksAndMessages(null) }
 
-    private fun openHome() { if (Store.loggedIn) Store.freeOnly = false; startActivity(Intent(this, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)); finish() }
+    private fun openHome() {
+        if (Store.loggedIn) { Store.freeOnly = false; Catalog.reset() } // check the channels again for this sign-in
+        startActivity(Intent(this, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)); finish() }
 }
