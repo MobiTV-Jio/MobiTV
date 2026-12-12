@@ -20,6 +20,7 @@ import androidx.recyclerview.widget.RecyclerView
 
 /** Free TV: the iptv-org India playlist. Same layout as Live TV (categories | channels | preview), without a programme guide. */
 open class FreeTvActivity : Activity() {
+    private companion object { const val REQ_PLAY = 1 }
     /** The HD tab reuses this screen with a different channel pool. */
     protected open val hdOnly = false
     protected open fun pool(): List<Channel> = Catalog.freeChannels()
@@ -115,7 +116,13 @@ open class FreeTvActivity : Activity() {
 
     override fun onPause() { super.onPause(); Catalog.onChange = null; pp.release() }
 
-    private fun play(ch: Channel) { startActivity(Intent(this, PlayerActivity::class.java).putExtra("id", ch.id).putExtra("hd", hdOnly).putExtra("ids", channels.map { it.id }.toLongArray())) }
+    private fun play(ch: Channel) { startActivityForResult(Intent(this, PlayerActivity::class.java).putExtra("id", ch.id).putExtra("hd", hdOnly).putExtra("ids", channels.map { it.id }.toLongArray()), REQ_PLAY) }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(req: Int, res: Int, data: Intent?) {
+        super.onActivityResult(req, res, data)
+        if (req == REQ_PLAY) data?.getLongExtra("id", -1)?.let { if (it >= 0) chList.focusPosition(channels.indexOfFirst { c -> c.id == it }) }
+    }
 
     private fun refresh() {
         header.update()
