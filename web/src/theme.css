@@ -38,7 +38,9 @@ html,body{margin:0;width:1920px;height:1080px;overflow:hidden;background:var(--b
 .cat{height:64px;margin-bottom:6px;padding:0 20px;border-radius:14px;display:flex;align-items:center;font-size:22px;font-weight:500;color:var(--muted)}.cat .n{margin-left:auto;font:18px "Roboto Mono",Consolas,monospace;color:var(--dim)}
 .cat.on{background:var(--sel);color:var(--text)}.cat.on .n{color:var(--text2)}.cat.focus .n{color:var(--ink2)}
 .list{position:absolute;left:0;right:0;top:0;bottom:0;overflow:hidden}.list .inner{position:relative}
-.row{position:absolute;left:8px;right:8px;height:96px;border-radius:16px;padding:0 24px;display:flex;align-items:center;color:var(--text)}
+/* 14px, not 8px: .list clips at its own edge, and the focus scale(1.03) on a ~700px-wide row grows it by
+   ~10px per side -- an 8px inset let that growth poke past the clip boundary and get cut off. */
+.row{position:absolute;left:14px;right:14px;height:96px;border-radius:16px;padding:0 24px;display:flex;align-items:center;color:var(--text)}
 .row .num{width:56px;font:22px "Roboto Mono",Consolas,monospace;color:var(--muted)}
 .row .nm{font-size:22px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.row .pr{font-size:20px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:4px}
 .row .info{flex:1;min-width:0;margin:0 16px 0 20px}.row .nmr{display:flex;align-items:center}.row .nmr .nm{flex:1;min-width:0}.row .st{margin-left:10px;color:var(--accent)}.row .bar{width:220px;height:4px;margin-top:8px}
@@ -81,7 +83,9 @@ html,body{margin:0;width:1920px;height:1080px;overflow:hidden;background:var(--b
 .sitem.on{background:var(--sel);color:var(--text)}
 .backp{position:absolute;left:96px;top:54px;height:52px;padding:0 22px 0 16px;border-radius:26px;display:flex;align-items:center;background:var(--surface);color:var(--text2);font-size:20px;font-weight:500}.backp .ic{margin-right:8px}
 .set-main{position:absolute;left:736px;top:150px;right:96px;bottom:54px;overflow:hidden}.set-main h1{font-size:36px;font-weight:600;margin:0}.set-main .intro{font-size:22px;color:var(--muted);margin:8px 0 28px;max-width:880px;line-height:1.25}
-.srow{min-height:92px;margin-bottom:8px;padding:14px 28px;border-radius:16px;display:flex;align-items:center;background:var(--surface)}.srow .l{flex:1}.srow .lb{font-size:24px;font-weight:500}.srow .ds{font-size:18px;color:var(--muted);margin-top:4px}
+/* 18px side margin: .set-main clips at its own edge and srow used to fill its full width with none, so the
+   focus scale(1.03) (growing a ~1088px-wide row by ~16px per side) had nowhere to go but straight into the clip. */
+.srow{min-height:92px;margin:0 18px 8px;padding:14px 28px;border-radius:16px;display:flex;align-items:center;background:var(--surface)}.srow .l{flex:1}.srow .lb{font-size:24px;font-weight:500}.srow .ds{font-size:18px;color:var(--muted);margin-top:4px}
 .srow .v{margin-left:24px;font-size:22px;color:var(--muted)}.srow .v.mono{font-size:20px;font-family:"Roboto Mono",Consolas,monospace}.srow .chev{margin-left:14px;color:var(--muted)}.srow.bad .lb{color:#ff6b6b}
 .focus.srow .v,.focus.srow .ds,.focus.srow .chev{color:var(--ink2)}
 

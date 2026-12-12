@@ -37,8 +37,22 @@ export function safeDetail(e: any): string {
   } catch { return 'unserializable' }
 }
 
+/**
+ * Shaka's own GapJumpingController calls video.play() internally, with no .catch(), as part of its stall/gap
+ * recovery -- if our stop() pauses the video while that's in flight (e.g. switching channels quickly), the
+ * browser rejects it as "interrupted by a call to pause()". Confirmed live: this fires repeatedly on ordinary
+ * channel switching with no effect on playback, so it's not an app bug to report, just an expected race between
+ * Shaka's internals and our own pause() -- outside our control, since we can't attach a catch to Shaka's promise.
+ */
+export function isBenignPlayInterrupted(msg: string): boolean {
+  return /interrupted by a (new load request|call to pause)/i.test(msg)
+}
+
 /** Ships an uncaught error or rejection app-wide. Call once at startup. */
 export function installCrashHandler() {
   window.addEventListener('error', (e) => remoteLog('app', 'uncaught_error', `${e.message} at ${e.filename}:${e.lineno}`))
-  window.addEventListener('unhandledrejection', (e) => remoteLog('app', 'unhandled_rejection', String((e.reason && e.reason.message) || e.reason)))
+  window.addEventListener('unhandledrejection', (e) => {
+    const msg = String((e.reason && e.reason.message) || e.reason)
+    if (!isBenignPlayInterrupted(msg)) remoteLog('app', 'unhandled_rejection', msg)
+  })
 }

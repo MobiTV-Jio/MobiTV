@@ -17,7 +17,16 @@ export function playerScreen(p: Params): Screen {
   const want = p.id
   let channels: Channel[] = p.chs && p.chs.length ? p.chs : p.list === 'favs' ? Catalog.favourites() : (want[0] === 'f' ? Catalog.freeChannels() : Catalog.playableChannels()).filter((c) => p.list !== 'hd' || c.hd)
   let index = channels.findIndex((c) => c.id === want)
-  const leave = () => App.go(p.from ? p.from.name : 'home', p.from ? p.from.params : undefined)
+  // Zapping (Up/Down) changes [index] without ever touching p.from -- if the viewer leaves on a channel they
+  // zapped to, not the one they entered on, the return params still need to point at it, or the list they came
+  // from would focus the stale entry channel instead. The field name differs per destination screen (home's
+  // focusId/focusRow, the browser tabs' focusId, favourites' focus, the guide's id), so patch whichever is there.
+  const leave = () => {
+    const cid = channels[index] ? channels[index].id : want
+    const params = p.from && p.from.params ? { ...p.from.params } : undefined
+    if (params) { if ('focusId' in params) params.focusId = cid; else if ('focus' in params) params.focus = cid; else if ('id' in params) params.id = cid }
+    App.go(p.from ? p.from.name : 'home', params)
+  }
   if (index < 0) { setTimeout(leave, 0); return { el: h('div', { class: 'screen player' }) } }
 
   const video = h('video', { playsinline: true }) as HTMLVideoElement

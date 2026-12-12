@@ -115,8 +115,11 @@ export function guideScreen(p?: { id?: string; from?: { name: Name; params?: any
     }, 800)
   }
   function stopPreview() { clearTimeout(dwell); previewId = ''; video.classList.remove('on'); if (engine) engine.stop() }
-  function play(ch: Channel) { App.go('player', { id: ch.id, from: { name: 'guide', params: p } }) }
-  function playCatchup(ch: Channel, pr: Program) { App.go('player', { id: ch.id, replay: pr, from: { name: 'guide', params: p } }) }
+  // Back from the player recreates this screen from scratch (App.go has no real history stack), so the channel
+  // just played has to be named explicitly as the return params -- passing the stale entry params [p] instead
+  // (as before) would reopen the guide on whatever channel it first loaded with, not the one just left.
+  function play(ch: Channel) { App.go('player', { id: ch.id, from: { name: 'guide', params: { ...p, id: ch.id } } }) }
+  function playCatchup(ch: Channel, pr: Program) { App.go('player', { id: ch.id, replay: pr, from: { name: 'guide', params: { ...p, id: ch.id } } }) }
 
   // ---- rows
   function drawRows() {

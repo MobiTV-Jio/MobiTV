@@ -12,13 +12,44 @@ var url = require('url');
 
 var PORT = 47583; // arbitrary, unlikely to collide; bound to loopback only, never reachable off the TV
 
-function allowed(host) { return /(^|\.)jio\.com$/i.test(host || ''); } // not an open proxy: Jio hosts only
+// Not an open proxy: Jio's own hosts, plus videograph.ai -- confirmed live as the licence server some channels
+// (e.g. Movies Now HD) use instead of Jio's own, a DRM vendor Jio itself routes through, not an arbitrary host.
+function allowed(host) { return /(^|\.)(jio\.com|videograph\.ai)$/i.test(host || ''); }
+
+// Confirmed live: this TV's Web Service runtime throws "base64 is not a function" from Buffer.from(str, 'base64')
+// / buf.toString('base64') -- some Tizen firmware's Buffer is a partial shim, not real Node's. Binary strings (one
+// JS char per byte) over http/https's own write()/end()/setEncoding('binary') need no Buffer at all.
+var B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+function b64ToBinary(b64) {
+  var str = String(b64 || '').replace(/[^A-Za-z0-9+/=]/g, '');
+  var out = '';
+  for (var i = 0; i < str.length; i += 4) {
+    var e1 = B64.indexOf(str.charAt(i)), e2 = B64.indexOf(str.charAt(i + 1)), e3 = B64.indexOf(str.charAt(i + 2)), e4 = B64.indexOf(str.charAt(i + 3));
+    if (e1 < 0 || e2 < 0) break;
+    out += String.fromCharCode((e1 << 2) | (e2 >> 4));
+    if (e3 >= 0) out += String.fromCharCode(((e2 & 15) << 4) | (e3 >> 2));
+    if (e4 >= 0) out += String.fromCharCode(((e3 & 3) << 6) | e4);
+  }
+  return out;
+}
+function binaryToB64(bin) {
+  var out = '';
+  for (var i = 0; i < bin.length; i += 3) {
+    var b1 = bin.charCodeAt(i), b2 = bin.charCodeAt(i + 1), b3 = bin.charCodeAt(i + 2);
+    var hasB2 = i + 1 < bin.length, hasB3 = i + 2 < bin.length;
+    out += B64.charAt(b1 >> 2);
+    out += B64.charAt(((b1 & 3) << 4) | (hasB2 ? b2 >> 4 : 0));
+    out += hasB2 ? B64.charAt(((b2 & 15) << 2) | (hasB3 ? b3 >> 6 : 0)) : '=';
+    out += hasB3 ? B64.charAt(b3 & 63) : '=';
+  }
+  return out;
+}
 
 function relay(method, a, cb) {
   try {
     var u = url.parse(String(a.url || ''));
     if (u.protocol !== 'https:' || !allowed(u.hostname)) { return cb({ returnValue: false, errorText: 'host not allowed' }); }
-    var body = method === 'POST' ? Buffer.from(String(a.base64 || ''), 'base64') : null;
+    var body = method === 'POST' ? b64ToBinary(a.base64) : null;
     var headers = {};
     var src = a.headers || {};
     Object.keys(src).forEach(function (k) { if (k.toLowerCase() !== 'origin' && k.toLowerCase() !== 'host') { headers[k] = String(src[k]); } });
@@ -27,16 +58,16 @@ function relay(method, a, cb) {
     var done = false;
     function once(o) { if (!done) { done = true; cb(o); } }
     var req = https.request({ hostname: u.hostname, port: u.port || 443, path: u.path, method: method, headers: headers }, function (res) {
-      var chunks = []; var size = 0;
-      res.on('data', function (c) { size += c.length; if (size <= 65536) { chunks.push(c); } });
+      res.setEncoding('binary');
+      var bin = ''; var size = 0;
+      res.on('data', function (c) { size += c.length; if (bin.length <= 65536) { bin += c; } });
       res.on('end', function () {
-        var resBody = Buffer.concat(chunks);
-        once({ returnValue: true, status: res.statusCode, length: size, base64: size <= 65536 ? resBody.toString('base64') : '' });
+        once({ returnValue: true, status: res.statusCode, length: size, base64: bin.length <= 65536 ? binaryToB64(bin) : '' });
       });
     });
     req.on('error', function (e) { once({ returnValue: false, errorText: String(e && e.message) }); });
     req.setTimeout(10000, function () { req.abort(); once({ returnValue: false, errorText: 'timeout' }); });
-    req.end(body);
+    if (body) req.end(body, 'binary'); else req.end();
   } catch (e) {
     cb({ returnValue: false, errorText: String(e && e.message) });
   }

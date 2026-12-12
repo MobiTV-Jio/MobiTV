@@ -15,7 +15,7 @@ type Kind = 'jio' | 'free' | 'hd'
 interface Cat { key: string; label: string; count: number }
 const memo: { [k: string]: { cat: string; byGenre: boolean } } = {}
 
-export function browserScreen(kind: Kind): Screen {
+export function browserScreen(kind: Kind, params?: { focusId?: string }): Screen {
   const name: Name = kind === 'jio' ? 'jiotv' : kind === 'free' ? 'freetv' : 'hd'
   const m = memo[kind] || (memo[kind] = { cat: '*', byGenre: Store.str('liveByGenre') !== '0' })
   let cats: Cat[] = []
@@ -197,7 +197,10 @@ export function browserScreen(kind: Kind): Screen {
 
   function play(ch: Channel) {
     if (engine) engine.stop()
-    App.go('player', { id: ch.id, list: kind, chs: list.items.slice(), from: { name, params: undefined } }) // zap inside what you are browsing (the chosen category)
+    // Back from the player lands here again (a fresh screen, not a real history stack -- see App.go), so the
+    // channel just left has to be named explicitly or focus would reset to the top of the list, unlike Android's
+    // own back stack which keeps the list's scroll/selection for free.
+    App.go('player', { id: ch.id, list: kind, chs: list.items.slice(), from: { name, params: { focusId: ch.id } } }) // zap inside what you are browsing (the chosen category)
   }
 
   function focusCat() {
@@ -207,7 +210,11 @@ export function browserScreen(kind: Kind): Screen {
 
   return {
     el,
-    mount() { Catalog.onChange = refresh; Catalog.start(false); refresh(); if (list.items.length) list.focusIndex(0); else focusFirst() },
+    mount() {
+      Catalog.onChange = refresh; Catalog.start(false); refresh()
+      const at = params && params.focusId ? list.items.findIndex((c) => c.id === params.focusId) : -1
+      if (list.items.length) list.focusIndex(at >= 0 ? at : 0); else focusFirst()
+    },
     unmount() { clearTimeout(dwell); clearTimeout(selTimer); if (engine) { engine.stop(); engine = null } Catalog.onChange = null },
     onKey(a) {
       const f = focused()

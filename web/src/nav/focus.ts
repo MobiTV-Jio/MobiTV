@@ -8,7 +8,12 @@ let root: HTMLElement | null = null // focus search is limited to the active lay
 let backHandler: (() => boolean) | null = null
 let keyHandler: ((a: Action, e: KeyboardEvent) => boolean) | null = null
 
-const visible = (el: HTMLElement) => !!(el.offsetWidth || el.offsetHeight) && getComputedStyle(el).visibility !== 'hidden'
+// getComputedStyle() forces a full style recalculation per element, not just layout -- on a slow TV WebKit this
+// alone made every arrow-key press visibly lag once a screen (e.g. Home's ~150 cards) had many focusables. Nothing
+// in this app hides a focusable element via CSS visibility while keeping it laid out (grep confirms every
+// visibility:hidden in theme.css targets a child icon/badge, never the [data-f] element itself), so the check
+// was pure cost for a case that never happens here -- offsetWidth/offsetHeight already excludes display:none.
+const visible = (el: HTMLElement) => !!(el.offsetWidth || el.offsetHeight)
 export const focusables = (r: ParentNode = root || document): HTMLElement[] => Array.from(r.querySelectorAll<HTMLElement>('[data-f]')).filter(visible)
 
 export function setRoot(el: HTMLElement | null) { root = el }
