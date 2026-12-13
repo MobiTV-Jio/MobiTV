@@ -24,9 +24,17 @@ export const Store = {
   get loggedIn() { return this.sso !== '' },
   get freeOnly() { return get('freeOnly') === '1' },
   set freeOnly(v: boolean) { if (v) set('freeOnly', '1'); else del('freeOnly') },
-  /** Ships diagnostic logs to the developer; off unless the user turns it on in Settings while reporting an issue. */
-  get debugMode() { return get('debugMode') === '1' },
-  set debugMode(v: boolean) { if (v) set('debugMode', '1'); else del('debugMode') },
+  /**
+   * Ships diagnostic logs to the developer; off unless the user turns it on in Settings while reporting an issue.
+   * Auto-expires 24h after being turned on, so a user who forgets to turn it back off doesn't ship logs forever.
+   */
+  get debugMode() {
+    if (get('debugMode') !== '1') return false
+    if (Date.now() - Number(get('debugModeAt') || 0) < 24 * 3600_000) return true
+    del('debugMode'); del('debugModeAt')
+    return false
+  },
+  set debugMode(v: boolean) { if (v) { set('debugMode', '1'); set('debugModeAt', String(Date.now())) } else { del('debugMode'); del('debugModeAt') } },
   /** Version of the disclaimer the user accepted (0 = never). */
   get disclaimerV() { return Number(get('disclaimerV') || 0) },
   set disclaimerV(v: number) { set('disclaimerV', String(v)) },
