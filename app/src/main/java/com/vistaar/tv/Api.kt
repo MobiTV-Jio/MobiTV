@@ -341,18 +341,8 @@ object Store {
     val loggedIn get() = sso.isNotEmpty()
     /** "Continue with free channels": no Jio sign-in, only the free playlist. */
     var freeOnly: Boolean get() = sp.getBoolean("freeOnly", false); set(v) { sp.edit().putBoolean("freeOnly", v).apply() }
-    /**
-     * Ships diagnostic logs to the developer; off unless the user turns it on in Settings while reporting an issue.
-     * Auto-expires 24h after being turned on, so a user who forgets to turn it back off doesn't ship logs forever.
-     */
-    var debugMode: Boolean
-        get() {
-            if (!sp.getBoolean("debugMode", false)) return false
-            if (System.currentTimeMillis() - sp.getLong("debugModeAt", 0) < 24 * 3600_000L) return true
-            sp.edit().putBoolean("debugMode", false).remove("debugModeAt").apply()
-            return false
-        }
-        set(v) { sp.edit().putBoolean("debugMode", v).apply { if (v) putLong("debugModeAt", System.currentTimeMillis()) else remove("debugModeAt") }.apply() }
+    /** Ships diagnostic logs to the developer; off unless the user turns it on in Settings while reporting an issue. */
+    var debugMode: Boolean get() = sp.getBoolean("debugMode", false); set(v) { sp.edit().putBoolean("debugMode", v).apply() }
     /** Version of the disclaimer the user accepted (0 = never); see DisclaimerActivity.VERSION. */
     var disclaimerV: Int get() = sp.getInt("disclaimerV", 0); set(v) { sp.edit().putInt("disclaimerV", v).apply() }
     val hasAccess get() = loggedIn || freeOnly
