@@ -189,8 +189,12 @@ object Catalog {
                 if (halted.get()) return@execute
                 val ok = try { Api.streamUrl(ch, null); true } catch (e: Exception) {
                     if (Api.authFailed(e.message)) { halt(); return@execute }
-                    // Some channels only answer with a programme id: retry those the old way, unless the plan itself refused it (code 3012).
-                    val again = e.message?.contains("3012") != true && try { Api.streamUrl(ch, Api.nowPlaying(ch.id)); true } catch (r: Exception) { if (Api.authFailed(r.message)) { halt(); return@execute }; false }
+                    // Most channels now only answer with a real programme id -- Jio's "no eligible plan" (code 3012) on the
+                    // blank probe is no proof of actual ineligibility, confirmed live: it fires for entitled channels across
+                    // every bouquet (Star, Sony, Colors, Discovery...) as long as programId is 0, and the retry below with
+                    // the real current programme id succeeds for them. A genuinely unsubscribed channel still gets excluded,
+                    // since Jio's entitlement check runs again on the retry too.
+                    val again = try { Api.streamUrl(ch, Api.nowPlaying(ch.id)); true } catch (r: Exception) { if (Api.authFailed(r.message)) { halt(); return@execute }; false }
                     if (!again) RemoteLog.d("not playable: ${ch.name} (${e.message?.take(60)})")
                     again
                 }
